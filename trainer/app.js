@@ -45,17 +45,27 @@ int main(void)
   if (!saved.hints) saved.hints = {}; // hints revealed per problem; one more than the hint count means the solution is open
   if (!saved.best) saved.best = {};   // fastest timed solve per problem, in seconds
   if (!saved.mockHistory) saved.mockHistory = [];   // finished mock tests, newest first
+  if (!saved.srs) saved.srs = {};             // spaced-repetition schedule, see "smart review"
+  if (!saved.activity) saved.activity = {};   // 'YYYY-MM-DD' -> things practised that day
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (_) {} }
 
   let active = EXERCISES[saved.active] ? saved.active : ORDER[0];
   /* During a mock test its problems use separate drafts in saved.mock.code,
      so the test starts from the starter and the learner's own drafts survive. */
   const inMock = (id) => !!(saved.mock && saved.mock.problems.includes(id));
-  const codeFor = (id) => (inMock(id) ? saved.mock.code[id] : saved.code[id]) ?? EXERCISES[id].starter;
-  const setDraft = (id, code) => { if (inMock(id)) saved.mock.code[id] = code; else saved.code[id] = code; };
+  /* A review re-solves a problem from the starter in saved.review.code, so the
+     learner's own solution stays untouched (and keeps counting as solved). */
+  const reviewing = (id) => !!(saved.review && saved.review.id === id && !inMock(id));
+  const draftFor = (id) => (inMock(id) ? saved.mock.code[id] : saved.code[id]) ?? EXERCISES[id].starter;
+  const codeFor = (id) => (reviewing(id) ? saved.review.code ?? EXERCISES[id].starter : draftFor(id));
+  const setDraft = (id, code) => {
+    if (inMock(id)) saved.mock.code[id] = code;
+    else if (reviewing(id)) saved.review.code = code;
+    else saved.code[id] = code;
+  };
   const isCurrentPass = (id) => {
     const r = saved.results[id];
-    return !!(r && r.passed && r.version === CHECKER_VERSION && codeFor(id) === r.code);
+    return !!(r && r.passed && r.version === CHECKER_VERSION && draftFor(id) === r.code);
   };
   /* Problems passed on another device, reported by supabase-trainer.js. */
   let cloudPassed = new Set();
@@ -77,7 +87,9 @@ int main(void)
     $('server-status').textContent = text;
   }
 
-  const setReadyStatus = () => setStatus('ready', 'Browser compiler ready · no setup needed');
+  let offlineReady = false;   // set when the service worker reports the app and compiler are cached
+  const setReadyStatus = () => setStatus('ready', !navigator.onLine ? 'Offline · browser compiler ready'
+    : offlineReady ? 'Browser compiler ready · works offline' : 'Browser compiler ready · no setup needed');
 
   /* One compiler serves the problems and the sandbox, so a job in either
      disables both run buttons. */
@@ -131,7 +143,7 @@ int main(void)
   function finishCheck(result) {
     clearTimeout(watchdog); watchdog = null;
     if (!pending) return;
-    const { kind, exercise, code } = pending;
+    const { kind, exercise, code, review } = pending;
     pending = null;
     if (kind === 'run') {
       // A setup failure or timeout has no program, only a message.
@@ -141,14 +153,19 @@ int main(void)
     }
     // A failed run inside a mock test must not overwrite a pass from normal practice.
     const mockRun = inMock(exercise);
+    const reviewRun = !!review;   // a review attempt never touches saved.results, even if the review was stopped meanwhile
     if (mockRun && result.passed) { saved.mock.solved[exercise] = true; renderMock(); }
-    if (!mockRun || result.passed) {
+    if ((!mockRun || result.passed) && !reviewRun) {
       saved.results[exercise] = { exercise, passed: !!result.passed, code, version: CHECKER_VERSION, at: new Date().toISOString() };
       window.dispatchEvent(new CustomEvent('trainer:result', { detail: { ...saved.results[exercise] } }));
     }
     if (result.passed && saved.timer && saved.timer.id === exercise) finishTimer(exercise);
+    logActivity();
+    const reviewDone = result.passed && reviewRun && reviewing(exercise);
+    if (result.passed && !mockRun) gradeProblem(exercise, reviewRun);
     persist();
     lastResult[exercise] = { ...result, code };
+    if (reviewDone) { finishReviewPass(exercise, result); renderProgress(); updateRunButton(); return; }
     if (exercise === active) showResult(result);
     renderProgress();
     updateRunButton();
@@ -157,7 +174,7 @@ int main(void)
   function runCheck() {
     if (!checker) { startChecker(); return; }
     if (!compilerReady || pending) return;
-    pending = { kind: 'check', exercise: active, code: editor.value };
+    pending = { kind: 'check', exercise: active, code: editor.value, review: reviewing(active) };
     checker.postMessage({ type: 'check', exercise: pending.exercise, filename: EXERCISES[pending.exercise].filename, code: pending.code });
     watchdog = setTimeout(onTimeout, CHECK_TIMEOUT_MS);
     showChecking();
@@ -299,6 +316,8 @@ int main(void)
     $('next-button').hidden = !(isSolved(active) && nextProblem());
     renderPlan();
     renderQuizProgress();
+    renderReviewSummary();
+    if (saved.view === 'review' && !$('review-panel').hidden) renderReview();
   }
 
   /* ---------------------------------------------------------- training plan
@@ -408,9 +427,10 @@ int main(void)
   const QUESTIONS = Object.fromEntries([...QUIZ, ...DAY_QUESTIONS].map((q) => [q.id, q]));
   const GUIDES = { ...GUIDE, ...Object.fromEntries(DAY_GUIDES.map((guide, d) => [daySetId(d), guide])) };
   const MIXED = { id: 'mixed', title: 'Mixed review', summary: 'All topics, shuffled' };
+  const REVIEW_SET = { id: 'review', title: 'Smart review: questions due today', summary: 'Questions you missed or have not seen for a while' };
   const QUIZ_SETS = [MIXED, ...QUIZ_TOPICS];   // the concept quiz's topic tabs
   const DAY_SETS = PLAN.map((day, d) => ({ id: daySetId(d), title: day.title, day: d }));
-  const SETS = Object.fromEntries([...QUIZ_SETS, ...DAY_SETS].map((set) => [set.id, set]));
+  const SETS = Object.fromEntries([...QUIZ_SETS, ...DAY_SETS, REVIEW_SET].map((set) => [set.id, set]));
   const SET_IDS = { [MIXED.id]: QUIZ.map((q) => q.id) };   // question ids per set, in order
   [...QUIZ, ...DAY_QUESTIONS].forEach((q) => (SET_IDS[q.topic] ||= []).push(q.id));
   const setFor = (id) => SETS[id];
@@ -429,7 +449,7 @@ int main(void)
   function startQuiz(setId, order = setId === MIXED.id ? shuffled(idsFor(setId)) : idsFor(setId)) {
     quiz = { set: setId, order, index: 0, selected: null, checked: false, session: {} };
     if (isDaySet(setId)) saved.daySet = setId;
-    else saved.quizSet = setId;
+    else if (setId !== REVIEW_SET.id) saved.quizSet = setId;   // a review batch is rebuilt each time, not reopened
     persist();
     renderQuiz();
   }
@@ -561,7 +581,9 @@ int main(void)
     $('quiz-retry').hidden = !missed;
     $('quiz-retry').textContent = `Retry the ${missed} you missed`;
     const set = setFor(quiz.set);
-    if (set.day !== undefined) {
+    if (set.id === REVIEW_SET.id) {
+      $('quiz-next-topic').textContent = 'Back to Smart review →';
+    } else if (set.day !== undefined) {
       $('quiz-next-topic').textContent = set.day + 1 < PLAN.length ? `Next: Day ${set.day + 2} →` : 'Back to the training plan →';
     } else {
       const i = QUIZ_SETS.indexOf(set);
@@ -589,6 +611,7 @@ int main(void)
       quiz.checked = true;
       quiz.session[id] = right;
       saved.quiz[id] = { correct: right || quizCorrect(id), last: right, at: new Date().toISOString() };
+      grade(`q:${id}`, right);
       persist();
       renderProgress();   // updates "Last activity"
     } else {
@@ -665,15 +688,24 @@ int main(void)
      ('day', shown in the quiz panel). */
   function showView(next) {
     const plan = next === 'plan', inQuiz = next === 'quiz', inDay = next === 'day', inNotes = next === 'notes', inSandbox = next === 'sandbox', inWelcome = next === 'welcome', inMockTest = next === 'mock';
+    const inReviewView = next === 'review';
     saved.view = next;
     persist();
+    $('review-panel').hidden = !inReviewView;
+    $('review-button').setAttribute('aria-pressed', String(inReviewView));
+    $('review-button-label').textContent = inReviewView ? 'Back to the problem' : 'Smart review';
+    if (inReviewView) {
+      $('exercise-kicker').textContent = 'SMART REVIEW · SPACED REPETITION';
+      $('exercise-title').textContent = 'What to practise today';
+      renderReview();
+    }
     $('plan-panel').hidden = !plan;
     $('notes-panel').hidden = !inNotes;
     $('quiz-panel').hidden = !(inQuiz || inDay);
     $('sandbox-panel').hidden = !inSandbox;
     $('welcome-panel').hidden = !inWelcome;
     $('mock-panel').hidden = !inMockTest;
-    $('exercise-panel').hidden = plan || inQuiz || inDay || inNotes || inSandbox || inWelcome || inMockTest;
+    $('exercise-panel').hidden = plan || inQuiz || inDay || inNotes || inSandbox || inWelcome || inMockTest || inReviewView;
     $('mock-button').setAttribute('aria-pressed', String(inMockTest));
     if (inMockTest) {
       $('exercise-kicker').textContent = 'MOCK INTERVIEW · EMBEDDED SOFTWARE';
@@ -714,6 +746,236 @@ int main(void)
       else openTopic(isDaySet(saved.daySet) ? saved.daySet : daySetId(0));
     }
   }
+
+  /* ------------------------------------------------------------ smart review
+   * Spaced repetition over quiz questions and solved problems, Leitner style.
+   * saved.srs[key] = { box, due, last, lapses }, key 'q:<question>' or
+   * 'p:<problem>', dates as local 'YYYY-MM-DD'. Box n waits REVIEW_DAYS[n]
+   * days. A clean answer on a due (or new) item moves it up a box; a wrong
+   * answer, a problem solved with hints, a timed solve over the target, or
+   * "I've forgotten this one" sends it back to box 0 (tomorrow). Answering an
+   * item early, before it is due, does not move it up. */
+  const REVIEW_DAYS = [1, 3, 7, 16, 35, 90];
+  const REVIEW_BATCH = { q: 15, p: 3 };   // one sitting's worth; more appear once these are done
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n)); };
+  const daysBetween = (a, b) => { const [ya, ma, da] = a.split('-').map(Number), [yb, mb, db] = b.split('-').map(Number); return Math.round((new Date(yb, mb - 1, db) - new Date(ya, ma - 1, da)) / 864e5); };
+  const itemExists = (key) => (key.startsWith('q:') ? !!QUESTIONS[key.slice(2)] : !!EXERCISES[key.slice(2)]);
+
+  function logActivity() {
+    const today = dayKey();
+    saved.activity[today] = (saved.activity[today] || 0) + 1;
+    const cutoff = addDays(today, -400);
+    Object.keys(saved.activity).forEach((d) => { if (d < cutoff) delete saved.activity[d]; });
+  }
+
+  function grade(key, ok) {
+    const today = dayKey(), item = saved.srs[key];
+    logActivity();
+    if (item && ok && item.due > today) return;   // answered early: keep the schedule
+    const box = !item ? (ok ? 1 : 0) : ok ? Math.min(item.box + 1, REVIEW_DAYS.length - 1) : 0;
+    saved.srs[key] = { box, due: addDays(today, REVIEW_DAYS[box]), last: today, lapses: (item?.lapses || 0) + (ok ? 0 : 1) };
+  }
+
+  /* A pass is clean unless hints or the solution were opened (outside a review),
+     or a timed attempt ran over the target. */
+  function gradeProblem(id, reviewRun) {
+    const slow = lastTimed && lastTimed.id === id && lastTimed.seconds > EXERCISES[id].minutes * 60;
+    const hinted = !reviewRun && (saved.hints[id] || 0) > 0;
+    grade(`p:${id}`, !slow && !hinted);
+  }
+
+  /* First run with Smart review: schedule what the learner has already done. */
+  function seedReview() {
+    if (saved.srsSeeded) return;
+    const today = dayKey();
+    const fromIso = (iso) => (iso ? dayKey(new Date(iso)) : today);
+    Object.entries(saved.quiz).forEach(([id, q]) => {
+      if (!QUESTIONS[id] || saved.srs[`q:${id}`]) return;
+      const last = fromIso(q.at), box = q.last ? 1 : 0;
+      saved.srs[`q:${id}`] = { box, due: q.last ? addDays(last, REVIEW_DAYS[1]) : today, last, lapses: q.last ? 0 : 1 };
+    });
+    Object.values(saved.results).forEach((r) => {
+      if (!r || !r.passed || !EXERCISES[r.exercise] || saved.srs[`p:${r.exercise}`]) return;
+      const last = fromIso(r.at), clean = !(saved.hints[r.exercise] > 0);
+      saved.srs[`p:${r.exercise}`] = { box: clean ? 1 : 0, due: clean ? addDays(last, REVIEW_DAYS[1]) : today, last, lapses: 0 };
+    });
+    [...Object.values(saved.quiz), ...Object.values(saved.results)].forEach((r) => {
+      if (r && r.at) { const d = fromIso(r.at); saved.activity[d] = (saved.activity[d] || 0) + 1; }
+    });
+    saved.srsSeeded = true;
+    persist();
+  }
+
+  /* Due items of one kind ('q' or 'p'), most overdue and least known first. */
+  function dueItems(kind, limit = Infinity) {
+    const today = dayKey();
+    return Object.entries(saved.srs)
+      .filter(([key, item]) => key.startsWith(`${kind}:`) && item.due <= today && itemExists(key))
+      .sort(([, a], [, b]) => a.due.localeCompare(b.due) || a.box - b.box)
+      .slice(0, limit)
+      .map(([key]) => key.slice(2));
+  }
+
+  function streakDays() {
+    let day = dayKey();
+    if (!saved.activity[day]) day = addDays(day, -1);   // today not started yet: the streak is still alive
+    let n = 0;
+    while (saved.activity[day]) { n++; day = addDays(day, -1); }
+    return n;
+  }
+
+  /* Topics scored 0-100 from the learner's own record: quiz topics by the share
+     of answered questions whose last answer was right; problem topics by solved
+     cleanly (1), solved with hints or forgotten since (0.5) or tried and not
+     solved (0). Topics with fewer than 2 data points are left out. */
+  function weakSpots() {
+    const spots = [];
+    QUIZ_TOPICS.forEach((topic) => {
+      const answered = idsFor(topic.id).filter((id) => saved.quiz[id]);
+      if (answered.length < 2) return;
+      const right = answered.filter((id) => saved.quiz[id].last).length;
+      spots.push({ kind: 'quiz', id: topic.id, title: topic.title, score: Math.round((100 * right) / answered.length), detail: `${right} of ${answered.length} answered right last time` });
+    });
+    TOPICS.forEach((topic) => {
+      const tried = ORDER.filter((id) => EXERCISES[id].topic === topic && (saved.results[id] || saved.srs[`p:${id}`]));
+      if (tried.length < 2) return;
+      const points = tried.map((id) => {
+        if (!isSolved(id)) return 0;
+        const s = saved.srs[`p:${id}`];
+        return s && (s.box === 0 || s.lapses > 0) ? 0.5 : 1;
+      });
+      const score = Math.round((100 * points.reduce((a, b) => a + b, 0)) / tried.length);
+      spots.push({ kind: 'problems', id: topic, title: topic, score, detail: `${tried.filter(isSolved).length} of ${tried.length} tried problems solved` });
+    });
+    return spots.sort((a, b) => a.score - b.score);
+  }
+
+  function renderReviewSummary() {
+    const q = dueItems('q').length, p = dueItems('p').length, total = q + p;
+    $('review-button-meta').textContent = total ? `${total} due today · ${q} question${q === 1 ? '' : 's'}, ${p} problem${p === 1 ? '' : 's'}` : 'Nothing due · come back tomorrow';
+    $('review-button').classList.toggle('has-due', total > 0);
+    const streak = streakDays();
+    $('streak-count').textContent = `${streak} day${streak === 1 ? '' : 's'}`;
+  }
+
+  function startReview(id) {
+    if (saved.mock) { alert('Finish the mock interview test first.'); return; }
+    if (saved.timer) delete saved.timer;
+    saved.review = { id, code: EXERCISES[id].starter, startedAt: Date.now() };
+    persist();
+    selectExercise(id);
+    setPanel('idle', '↻', 'Review: solve it again from the starter', 'No hints this time. Pass the checks to move it to a longer interval; your saved solution is kept and comes back afterwards.');
+    editor.focus();
+  }
+
+  function endReview(id, message) {
+    delete saved.review;
+    persist();
+    if (active === id && saved.view === 'problem') {
+      selectExercise(id);
+      if (message) setPanel('idle', '↳', 'Back to your solution', message);
+    }
+    renderProgress();
+  }
+
+  function finishReviewPass(id, result) {
+    const s = saved.srs[`p:${id}`], days = s ? daysBetween(dayKey(), s.due) : REVIEW_DAYS[1];
+    delete saved.review;
+    persist();
+    if (active === id) {
+      selectExercise(id);
+      setPanel('success', '✓', 'Review passed', `${(result.checks || []).length ? `All ${result.checks.length} checks pass. ` : ''}Next review in ${days} day${days === 1 ? '' : 's'}. Your saved solution is back in the editor; compare the two.`, '', '', result.checks || []);
+    }
+  }
+
+  function renderReview() {
+    const today = dayKey();
+    const qDue = dueItems('q'), pDue = dueItems('p');
+    const qBatch = qDue.slice(0, REVIEW_BATCH.q), pBatch = pDue.slice(0, REVIEW_BATCH.p);
+    const scheduled = Object.entries(saved.srs).filter(([key]) => itemExists(key));
+    const upcoming = scheduled.filter(([, s]) => s.due > today).map(([, s]) => s.due).sort();
+    const doneToday = scheduled.filter(([, s]) => s.last === today).length;
+    const streak = streakDays();
+
+    $('review-stats').innerHTML = [
+      ['Due today', qDue.length + pDue.length],
+      ['Practised today', doneToday],
+      ['Streak', `${streak} day${streak === 1 ? '' : 's'}`],
+      ['In rotation', scheduled.length],
+    ].map(([k, v]) => `<div class="review-stat"><span>${k}</span><b>${v}</b></div>`).join('');
+
+    // the last 28 days as a strip of squares, darker for busier days
+    $('review-calendar').replaceChildren(...Array.from({ length: 28 }, (_, i) => {
+      const day = addDays(today, i - 27), n = saved.activity[day] || 0;
+      const cell = document.createElement('span');
+      cell.className = `review-day level-${n === 0 ? 0 : n < 5 ? 1 : n < 15 ? 2 : 3}${day === today ? ' today' : ''}`;
+      cell.title = `${new Date(day + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}: ${n ? `${n} practised` : 'nothing'}`;
+      return cell;
+    }));
+
+    const qButton = $('review-start-questions');
+    qButton.hidden = !qBatch.length;
+    qButton.textContent = `Review ${qBatch.length} question${qBatch.length === 1 ? '' : 's'} →`;
+    $('review-questions-note').textContent = qDue.length
+      ? `${qDue.length} question${qDue.length === 1 ? ' is' : 's are'} due${qDue.length > qBatch.length ? `; this round takes the ${qBatch.length} most overdue` : ''}.`
+      : 'No questions due. Answer quiz questions and the ones you miss come back here.';
+
+    $('review-problems').replaceChildren(...pBatch.map((id) => {
+      const s = saved.srs[`p:${id}`], late = daysBetween(s.due, today);
+      const button = taskButton('problem-item review-item', EXERCISES[id].title, `${EXERCISES[id].topic} · ${late > 0 ? `${late} day${late === 1 ? '' : 's'} overdue` : 'due today'}${s.lapses ? ' · forgotten before' : ''}`, EXERCISES[id].difficulty, () => startReview(id));
+      setTaskState(button, 'problem-item review-item', { cls: 'attempted', mark: '↻', text: 'Due for review' });
+      return button;
+    }));
+    $('review-problems-note').textContent = pDue.length
+      ? `Re-solve each from the starter, without hints, in about its target time.${pDue.length > pBatch.length ? ` ${pDue.length - pBatch.length} more after these.` : ''}`
+      : 'No problems due. Solved problems come back here after a few days.';
+
+    const caughtUp = !qDue.length && !pDue.length;
+    $('review-done').hidden = !caughtUp;
+    if (caughtUp) {
+      const next = upcoming[0];
+      $('review-done-text').textContent = !scheduled.length
+        ? 'Nothing to review yet. Solve problems and answer quiz questions; Smart review schedules each one to come back just before you would forget it.'
+        : `All caught up. ${next ? `Next review: ${new Date(next + 'T12:00').toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })} (${upcoming.filter((d) => d === next).length} item${upcoming.filter((d) => d === next).length === 1 ? '' : 's'}).` : ''}`;
+    }
+
+    const spots = weakSpots().slice(0, 6);
+    $('review-weak-empty').hidden = !!spots.length;
+    $('review-weak').replaceChildren(...spots.map((s) => {
+      const row = document.createElement('div');
+      row.className = 'weak-row';
+      row.innerHTML = '<div class="weak-text"><b></b><small></small></div><div class="weak-bar"><span></span></div><b class="weak-score"></b><button type="button" class="text-button"></button>';
+      row.querySelector('.weak-text b').textContent = `${s.kind === 'quiz' ? 'Quiz' : 'Problems'} · ${s.title}`;
+      row.querySelector('small').textContent = s.detail;
+      const bar = row.querySelector('.weak-bar span');
+      bar.style.width = `${Math.max(3, s.score)}%`;
+      bar.dataset.level = s.score < 50 ? 'low' : s.score < 80 ? 'mid' : 'high';
+      row.querySelector('.weak-score').textContent = `${s.score}%`;
+      const action = row.querySelector('button');
+      if (s.kind === 'quiz') {
+        action.textContent = 'Study guide →';
+        action.addEventListener('click', () => openGuide(s.id));
+      } else {
+        const ids = ORDER.filter((id) => EXERCISES[id].topic === s.id);
+        const target = ids.find((id) => !isSolved(id)) || ids.find((id) => saved.srs[`p:${id}`]?.lapses) || ids[0];
+        action.textContent = isSolved(target) ? 'Practise →' : 'Next problem →';
+        action.addEventListener('click', () => (isSolved(target) ? startReview(target) : selectExercise(target)));
+      }
+      return row;
+    }));
+  }
+
+  $('review-start-questions').addEventListener('click', () => {
+    const batch = dueItems('q', REVIEW_BATCH.q);
+    if (!batch.length) return;
+    setPart('quiz', false);
+    startQuiz(REVIEW_SET.id, batch);
+    showView('quiz');
+    focusQuiz();
+    window.scrollTo({ top: 0 });
+  });
 
   /* The next unsolved problem after the active one, wrapping round. */
   function nextProblem() {
@@ -850,7 +1112,7 @@ int main(void)
      Hint text and explanations are trusted HTML from hints.js. */
   function renderHints() {
     const entry = HINTS[active];
-    $('hints').hidden = !entry || timerRunning() || inMock(active);   // no hints in a timed attempt or mock test
+    $('hints').hidden = !entry || timerRunning() || inMock(active) || reviewing(active);   // no hints in a timed attempt, mock test or review
     if (!entry) return;
     const shown = Math.min(saved.hints[active] || 0, entry.hints.length + 1);
     const hintsShown = Math.min(shown, entry.hints.length);
@@ -961,6 +1223,7 @@ int main(void)
     $('followups').innerHTML = meta.followups.map((q) => `<li>${q}</li>`).join('');
     renderHints();
     $('mock-banner').hidden = !inMock(id);
+    $('review-banner').hidden = !reviewing(id);
     renderMockClock();
     editor.value = codeFor(id);
     updateLines();
@@ -1062,6 +1325,14 @@ int main(void)
   $('notes-button').addEventListener('click', toggleView('notes', () => window.scrollTo({ top: 0 })));
   $('sandbox-button').addEventListener('click', toggleView('sandbox', () => sandbox.focus()));
   $('mock-button').addEventListener('click', toggleView('mock', () => window.scrollTo({ top: 0 })));
+  $('review-button').addEventListener('click', toggleView('review', () => window.scrollTo({ top: 0 })));
+  $('review-forgot').addEventListener('click', () => {
+    const id = saved.review && saved.review.id;
+    if (!id) return;
+    grade(`p:${id}`, false);
+    endReview(id, 'Marked to practise again tomorrow. Your saved solution is back in the editor; read it through once more.');
+  });
+  $('review-stop').addEventListener('click', () => { if (saved.review) endReview(saved.review.id, 'Review stopped. Your saved solution is back in the editor.'); });
   $('welcome-button').addEventListener('click', toggleView('welcome', () => window.scrollTo({ top: 0, behavior: 'smooth' })));
 
   /* Each path on the welcome page opens the part of the site that fits it. */
@@ -1081,6 +1352,7 @@ int main(void)
   $('quiz-retry').addEventListener('click', () => startQuiz(quiz.set, quiz.order.filter((id) => !quiz.session[id])));
   $('quiz-next-topic').addEventListener('click', () => {
     const set = setFor(quiz.set);
+    if (set.id === REVIEW_SET.id) { showView('review'); window.scrollTo({ top: 0 }); return; }
     if (set.day !== undefined) {
       if (set.day + 1 < PLAN.length) openDay(set.day + 1);
       else showView('plan');
@@ -1194,6 +1466,7 @@ int main(void)
       problems: m.problems, solved: m.solved, seconds: Math.min(m.limit, Math.round((Date.now() - m.startedAt) / 1000)), limit: m.limit,
     });
     saved.mockHistory.length = Math.min(saved.mockHistory.length, 10);
+    m.questions.forEach((id) => { if (id in m.answers) grade(`q:${id}`, m.answers[id] === QUESTIONS[id].answer); });   // test answers feed Smart review too
     delete saved.mock;
     mockView = 'result';
     persist();
@@ -1485,6 +1758,36 @@ int main(void)
   });
   applyTheme();
 
+  /* ---------------------------------------------------- offline and install
+   * sw.js (generated by vite.config.js from sw-template.js) caches the app
+   * and the clang runtime, so practice works without a connection after the
+   * first visit. Only the deployed site uses it: not `pnpm dev`, and not the
+   * one-file build opened from disk. */
+  const askOfflineStatus = () => navigator.serviceWorker?.controller?.postMessage({ type: 'offline-status' });
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && import.meta.env.PROD) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type !== 'offline-status') return;
+      offlineReady = !!event.data.ready;
+      if (compilerReady) setReadyStatus();
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', askOfflineStatus);
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(askOfflineStatus).catch(() => {});
+    });
+  }
+  ['online', 'offline'].forEach((name) => window.addEventListener(name, () => { if (compilerReady) setReadyStatus(); }));
+
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('install-button').hidden = false; });
+  window.addEventListener('appinstalled', () => { installPrompt = null; $('install-button').hidden = true; });
+  $('install-button').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch (_) { /* dismissed */ }
+    installPrompt = null;
+    $('install-button').hidden = true;
+  });
+
   /* ------------------------------------------------------------------ start */
   window.addEventListener('trainer:cloud-progress', (event) => {
     cloudPassed = new Set((event.detail || []).filter((id) => EXERCISES[id]));
@@ -1492,6 +1795,7 @@ int main(void)
   });
 
   const startView = saved.view;
+  seedReview();
   buildProblemList();
   buildPlan();
   buildQuizTopics();
@@ -1501,7 +1805,7 @@ int main(void)
   startChecker();
   selectExercise(active);
   if (saved.mock && mockLeft() <= 0) finishMock();   // time ran out while the page was closed
-  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock'].includes(startView)) showView(startView);
+  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review'].includes(startView)) showView(startView);
   if (firstVisit) showView('welcome');
   openSharedLink();
 })();

@@ -63,6 +63,8 @@ for (const tag of ['<link rel="stylesheet" href="/styles.css">', '<script type="
   if (!html.includes(tag)) throw new Error(`index.html no longer contains ${tag}`);
   html = html.replace(tag, '');
 }
+// The installable-app links point at files that only exist on the deployed site.
+html = html.replace(/\n\s*<link rel="(manifest|icon|apple-touch-icon)"[^>]*>/g, '');
 html = html.replace('</head>', () => `  <style>\n${safeIn('style', css)}\n  </style>\n  <script type="module">\n${safeIn('script', app)}\n  </script>\n</head>`);
 
 await mkdir(new URL('.', OUT), { recursive: true });
