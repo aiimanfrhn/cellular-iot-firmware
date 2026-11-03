@@ -1,6 +1,7 @@
 # Embedded C Interview Prep
 
 [![Trainer](https://github.com/aiimanfrhn/cellular-iot-firmware/actions/workflows/trainer.yml/badge.svg)](https://github.com/aiimanfrhn/cellular-iot-firmware/actions/workflows/trainer.yml)
+[![Firmware](https://github.com/aiimanfrhn/cellular-iot-firmware/actions/workflows/firmware.yml/badge.svg)](https://github.com/aiimanfrhn/cellular-iot-firmware/actions/workflows/firmware.yml)
 
 Preparation for embedded and firmware software engineering interviews, aimed at roles in Singapore's automotive, semiconductor, consumer-electronics and industrial companies. The centre of the repository is the **Embedded C Trainer**: a practice site that runs in the browser, where a real C compiler checks your answers to classic embedded interview problems.
 
@@ -14,6 +15,8 @@ The trainer lives in [`trainer/`](trainer/). Everything runs in the browser: cla
 - **Strict checking**: C11 with warnings as errors and undefined-behaviour traps, so a shift by 32 or a signed overflow fails instead of silently working. Compiler errors are marked on the line in the editor.
 - **Mock interview test**: 10 concept questions and 2 coding problems under one clock, with no hints until you submit, then a scorecard, the questions to review and what to study next.
 - **Study material**: ten study guides with 102 quiz questions on C, pointers, memory, interrupts, RTOS, embedded memory, buses, reliability, reading code ("what does this print?") and networking, plus a one-page learning guide of what to remember and understand.
+- **Smart review**: spaced repetition that brings back missed quiz questions and solved problems just before you would forget them (re-solved from the starter, without touching your saved solution), plus weak topics ranked from your own record and a practice streak.
+- **Installable and offline**: install it as an app on a phone or computer; after the first visit the app and the compiler are cached, so practice works without a connection.
 - **Timed attempts** on single problems, a **C sandbox** with shareable links, a **14-day plan** for network platform roles, light and dark themes, and progress export and import.
 
 Run it locally (Node.js 22.12 or later):
@@ -46,11 +49,23 @@ The [interview prep plan](docs/interview-prep-plan.md) lays this out week by wee
 | [`docs/learning-log.md`](docs/learning-log.md) | A weekly log of progress, scores and weak spots |
 | [`docs/architecture.md`](docs/architecture.md) | How the trainer is built, and notes for the firmware project |
 | [`docs/firmware-project-plan.md`](docs/firmware-project-plan.md) | The follow-on hands-on firmware project plan |
-| `firmware/`, `tests/`, `tools/` | Placeholders for the firmware project |
+| [`firmware/`](firmware/) | The cellular IoT firmware core: UART ring buffer, AT parser, modem state machine, telemetry frames, and a host program |
+| [`tests/`](tests/) | C unit tests for the firmware core |
+| [`tools/`](tools/) | Python modem simulator, integration tests and the test runner |
 
 ## Hands-on firmware project
 
-The original plan was to build device firmware that reads a sensor, controls a cellular modem over UART, recovers from failures and sends telemetry over HTTP or MQTT. It covers MCU peripherals, an AT-command driver and state machine, an RTOS, a watchdog and Python test tooling, week by week in the [firmware project plan](docs/firmware-project-plan.md). Nothing has been built yet, and `firmware/`, `tests/` and `tools/` only hold READMEs. It is a good next step after the trainer: a working project gives you something concrete to walk through in an interview.
+The goal is device firmware that reads a sensor, controls a cellular modem over UART, recovers from failures and sends telemetry. It covers MCU peripherals, an AT-command driver and state machine, an RTOS, a watchdog and Python test tooling, week by week in the [firmware project plan](docs/firmware-project-plan.md).
+
+The hardware-independent core is built and tested on a PC, ready to move onto a board:
+
+- **UART receive ring buffer**, safe with one interrupt writing and the main loop reading, with an overflow count.
+- **AT response parser**: bytes to lines with any CR/LF mix, final result codes, `+CME ERROR: n`, unsolicited result codes, and field parsing. Garbage and overlong lines are dropped and counted.
+- **Modem state machine**: probe, configure, SIM check, network registration (3GPP TS 27.007), ready, with per-command timeouts, bounded retries, capped exponential backoff and full reconnect after the link drops.
+- **Telemetry frames** with CRC-16/CCITT-FALSE, and a validating decoder.
+- Time is passed in and the hardware sits behind a two-function HAL, so the same code runs on the host now and an MCU later. There is no dynamic allocation.
+
+`python tools/run_tests.py` builds it with strict C11 and the sanitizers. It runs the C unit tests, then integration tests in which a Python modem simulator drives the host program through 11 scenarios: normal start-up, no SIM, locked SIM, slow registration, denied then recovered, link drop, link lost, garbled replies, unresponsive modem, buffer flood and telemetry. CI runs it with gcc and clang on every change. Start with [`firmware/README.md`](firmware/README.md) for the design and the trade-offs worth discussing in an interview. Board bring-up, a real sensor and the RTOS port are next.
 
 ## Safety and confidentiality
 

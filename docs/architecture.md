@@ -1,6 +1,6 @@
 # Architecture Notes
 
-How the Embedded C Trainer is built, and the design decisions behind it. A section at the end is for the [firmware project](#firmware-project) once it starts.
+How the Embedded C Trainer is built, and the design decisions behind it. A section at the end covers the [firmware project](#firmware-project).
 
 ## Embedded C Trainer
 
@@ -92,13 +92,26 @@ A result only counts as a pass while it matches the current code and `CHECKER_VE
 
 ## Firmware project
 
-The [firmware project plan](firmware-project-plan.md) has not started yet. When it does, record the components here as they take shape:
+The hardware-independent core is built and runs on a PC; board support, the sensor and the RTOS come later. [`firmware/README.md`](../firmware/README.md) has the full description: an architecture diagram, the state transition table and the design decisions.
 
-- MCU application and board support
-- UART transport and AT-command response parser
-- Modem connection state machine
+- `ringbuf`: a lock-free single-producer, single-consumer byte ring buffer for UART receive (interrupt in, main loop out), with an overflow count.
+- `at`: turns received bytes into lines (any CR/LF combination, overlong and garbage lines dropped) and classifies them: `OK`, `ERROR`, `+CME ERROR: <n>`, echo, information response or URC.
+- `modem`: the connection state machine, from power-up through SIM check and network registration (`AT+CEREG?`) to ready, with a timeout and bounded attempts on every command, capped exponential backoff, a modem power cycle as the full reconnect, and a terminal `FAILED` state. It never blocks or reads a clock: the caller passes the time in, and hardware is reached only through a two-function HAL.
+- `telemetry`: a 17-byte big-endian frame with CRC-16/CCITT-FALSE, and a validating decoder.
+- `firmware/host/main.c` runs the core over stdin/stdout with a virtual clock; `tools/modem_sim.py` plays the modem against it in scenarios such as no SIM, registration denied, link loss and garbled responses. `tools/run_tests.py` builds with strict C11 flags and sanitizers and runs the C unit tests and the integration tests; GitHub Actions (`.github/workflows/firmware.yml`) runs it with gcc and clang.
+
+| Date | Decision | Why | Trade-off |
+|---|---|---|---|
+| 2026-11 | Inject time and hardware (`modem_poll(m, now_ms)`, `modem_hal_t`) | The same code is tested on a PC with exact, fast, repeatable timing and later runs on SysTick and a real UART | The caller must poll every few milliseconds |
+| 2026-11 | Virtual time between the simulator and the host build, instead of real time scaled down | No flaky timing on a loaded CI machine; minutes of retries run in milliseconds | Real-time effects (latency jitter, interrupt timing) need the board |
+| 2026-11 | Only standard V.250 / TS 27.007 commands; data via `AT+CSODCP` for now | No vendor-specific or confidential details in the repository | HTTP or MQTT over a module's stack needs vendor commands, to be added behind `modem_send_data` |
+
+Components still to come:
+
+- MCU application and board support, including the UART interrupt and the modem power GPIO
 - Sensor driver over I²C or SPI
-- Telemetry encoder and HTTP or MQTT transport
-- Python serial test tooling
+- HTTP or MQTT transport
+- RTOS tasks and a watchdog
+- A serial transport for the Python tooling, to drive a real board
 
 For each major decision, note the date, the options considered, the choice, the reason and the trade-offs. Keep the modem and network layers testable on the host, without a live cellular connection, wherever practical.

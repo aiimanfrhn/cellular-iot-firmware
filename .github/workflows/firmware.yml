@@ -1,0 +1,54 @@
+# Builds the host-side firmware core and runs its tests on every push and pull
+# request that touches it: strict C11 with AddressSanitizer and
+# UndefinedBehaviorSanitizer, the C unit tests, then the Python integration
+# tests that drive the device program with a simulated modem.
+name: Firmware
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/**'
+      - 'tests/**'
+      - 'tools/**'
+      - '.github/workflows/firmware.yml'
+  pull_request:
+    paths:
+      - 'firmware/**'
+      - 'tests/**'
+      - 'tools/**'
+      - '.github/workflows/firmware.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Show compiler version
+        run: $CC --version
+
+      # Older ASan runtimes crash at start-up with the kernel's maximum
+      # address-space randomisation; 28 bits is the usual workaround.
+      - name: Make ASLR compatible with AddressSanitizer
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      # --sanitize on fails the job if ASan or UBSan cannot be used, rather
+      # than quietly testing without them.
+      - name: Build and run all tests
+        run: python tools/run_tests.py --sanitize on
