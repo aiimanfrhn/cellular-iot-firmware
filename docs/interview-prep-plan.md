@@ -28,6 +28,7 @@ Each week has the same rhythm:
 - [ ] Solve: reverse a linked list, find a loop and the middle, safe string copy, split a CLI command, integer to string, reverse the words, ring buffer
 - [ ] Be able to explain: why a ring buffer suits UART receive, and how to make it safe between an ISR and the main loop
 - [ ] Take your first mock interview test to get a baseline score
+- [ ] Do your first short interview practice run, and write your own *tell me about yourself* in its notes
 
 ## Week 4: Interrupts, timing and state machines
 
@@ -45,6 +46,7 @@ Each week has the same rhythm:
 
 - [ ] Solve the six *Find the bug* problems: they copy the written-test format of planted bugs in working code.
 - [ ] Take a mock interview test at the start and the end of the week. Aim for 80% or more.
+- [ ] Do two full interview practice runs, recording your answers. Redo the ones you marked *needs work* until none are left.
 - [ ] Study every topic the mock tests flag, and redo the problems you missed, timed.
 - [ ] Read the learning guide end to end: recite the *Remember* lists and explain the *Understand* items out loud.
 - [ ] Optional, for networking roles: the networking problems and the 14-day plan in the trainer.
@@ -56,7 +58,7 @@ After week 6, keep a weekly mock test going until your interviews, and redo any 
 - [ ] **Week 1:** collect 10–15 postings for embedded software, firmware and IoT roles in Singapore from job portals, LinkedIn and company career pages. Note the skills each one asks for.
 - [ ] **Week 2:** map each common requirement to your experience or to work in this repository, and list the gaps.
 - [ ] **Week 3:** update your CV with specific, measurable bullets for embedded C, modem and connectivity work, and certification projects.
-- [ ] **Week 4:** prepare short stories for behavioural questions: a hard bug you found, a failure you recovered from, a disagreement you resolved, a team you led.
+- [ ] **Week 4:** prepare short stories for behavioural questions: a hard bug you found, a failure you recovered from, a disagreement you resolved, a team you led. The *Behavioural* and *Leading the team* rounds of the interview practice run list them; write each story in its notes and practise it out loud.
 - [ ] **Week 5:** start applying. If you need a work pass to work in Singapore, check the Ministry of Manpower's current Employment Pass criteria early.
 - [ ] **Week 6:** practise a five-minute walkthrough of a project you know well, covering the design, the trade-offs and what you would change.
 

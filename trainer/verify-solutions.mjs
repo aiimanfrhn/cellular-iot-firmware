@@ -5,7 +5,9 @@
  * it must not already pass, or the checks would not be testing anything.
  * Quiz questions with a `verify` program are compiled and run too, and must
  * print exactly what their answer says.
- * Run it after editing problems.js, hints.js or quiz.js (CI runs it on every push):
+ * Interview practice questions are checked for shape: unique ids, a known
+ * round, and the fields the page shows.
+ * Run it after editing problems.js, hints.js, quiz.js or interview.js (CI runs it on every push):
  *
  *   pnpm verify                  checks hints.js
  *   node verify-solutions.mjs F  checks another module that exports HINTS
@@ -15,6 +17,7 @@ import { createCompiler } from '@live-codes/clang-wasm';
 import { PROBLEMS } from './problems.js';
 import { runChecks, runProgram } from './checks.js';
 import { QUIZ } from './quiz.js';
+import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
 
 const target = process.argv[2] ? pathToFileURL(process.argv[2]).href : new URL('./hints.js', import.meta.url).href;
 const { HINTS } = await import(target);
@@ -57,6 +60,25 @@ if (!process.argv[2]) {
     console.log(`FAIL quiz ${q.id}: ${run.state === 'ran' ? `printed ${JSON.stringify(run.output)}, expected ${JSON.stringify(q.verify.prints)}` : `${run.state}: ${run.output}`}`);
   }
   if (printed) console.log(`ok   ${printed} quiz answers confirmed by running their code`);
+}
+/* Interview practice questions: saved ratings and notes are keyed by id, so
+   ids must be unique, and every field the page shows must be present. */
+if (!process.argv[2]) {
+  const rounds = new Set(INTERVIEW_ROUNDS.map((r) => r.id)), seen = new Set();
+  for (const q of INTERVIEW) {
+    const bad = [];
+    if (!q.id || seen.has(q.id)) bad.push('missing or duplicate id');
+    seen.add(q.id);
+    if (!rounds.has(q.round)) bad.push(`unknown round ${q.round}`);
+    for (const k of ['prompt', 'why']) if (typeof q[k] !== 'string' || !q[k].trim()) bad.push(`needs ${k}`);
+    if (!Array.isArray(q.outline) || q.outline.length < 2) bad.push('needs at least two outline points');
+    for (const k of ['avoid', 'followups']) if (!Array.isArray(q[k])) bad.push(`${k} must be a list`);
+    if (!(q.seconds >= 30 && q.seconds <= 600)) bad.push('seconds must be 30 to 600');
+    if (bad.length) { failures++; console.log(`FAIL interview ${q.id}: ${bad.join('; ')}`); }
+  }
+  for (const r of rounds) if (!INTERVIEW.some((q) => q.round === r)) { failures++; console.log(`FAIL interview round ${r} has no questions`); }
+  if (!INTERVIEW.some((q) => q.id === 'intro') || !INTERVIEW.some((q) => q.id === 'log-questions')) { failures++; console.log('FAIL interview: practice runs need the intro and log-questions questions'); }
+  console.log(`ok   ${INTERVIEW.length} interview questions in ${rounds.size} rounds`);
 }
 console.log(failures ? `\n${failures} problem(s) failed.` : `\nAll ${only.length} starters compile and fail, and all ${only.length} solutions pass.`);
 process.exit(failures ? 1 : 0);

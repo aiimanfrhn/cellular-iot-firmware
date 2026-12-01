@@ -5,6 +5,7 @@ import { GUIDE } from './guide.js';
 import { DAY_GUIDES } from './plan-guide.js';
 import { NOTES, NOTES_INTRO } from './notes.js';
 import { HINTS } from './hints.js';
+import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
 
 (() => {
   /* Problem data lives in problems.js; the sidebar list, the mobile picker
@@ -688,9 +689,17 @@ int main(void)
      ('day', shown in the quiz panel). */
   function showView(next) {
     const plan = next === 'plan', inQuiz = next === 'quiz', inDay = next === 'day', inNotes = next === 'notes', inSandbox = next === 'sandbox', inWelcome = next === 'welcome', inMockTest = next === 'mock';
-    const inReviewView = next === 'review';
+    const inReviewView = next === 'review', inInterview = next === 'interview';
     saved.view = next;
     persist();
+    $('interview-panel').hidden = !inInterview;
+    $('interview-button').setAttribute('aria-pressed', String(inInterview));
+    $('interview-button-label').textContent = inInterview ? 'Back to the problem' : 'Interview practice run';
+    if (inInterview) {
+      $('exercise-kicker').textContent = `INTERVIEW PRACTICE · ${INTERVIEW.length} QUESTIONS`;
+      $('exercise-title').textContent = 'Answer out loud, then check yourself';
+      renderInterview();
+    } else stopRecording();
     $('review-panel').hidden = !inReviewView;
     $('review-button').setAttribute('aria-pressed', String(inReviewView));
     $('review-button-label').textContent = inReviewView ? 'Back to the problem' : 'Smart review';
@@ -705,7 +714,7 @@ int main(void)
     $('sandbox-panel').hidden = !inSandbox;
     $('welcome-panel').hidden = !inWelcome;
     $('mock-panel').hidden = !inMockTest;
-    $('exercise-panel').hidden = plan || inQuiz || inDay || inNotes || inSandbox || inWelcome || inMockTest || inReviewView;
+    $('exercise-panel').hidden = plan || inQuiz || inDay || inNotes || inSandbox || inWelcome || inMockTest || inReviewView || inInterview;
     $('mock-button').setAttribute('aria-pressed', String(inMockTest));
     if (inMockTest) {
       $('exercise-kicker').textContent = 'MOCK INTERVIEW · EMBEDDED SOFTWARE';
@@ -1326,6 +1335,7 @@ int main(void)
   $('sandbox-button').addEventListener('click', toggleView('sandbox', () => sandbox.focus()));
   $('mock-button').addEventListener('click', toggleView('mock', () => window.scrollTo({ top: 0 })));
   $('review-button').addEventListener('click', toggleView('review', () => window.scrollTo({ top: 0 })));
+  $('interview-button').addEventListener('click', toggleView('interview', () => window.scrollTo({ top: 0 })));
   $('review-forgot').addEventListener('click', () => {
     const id = saved.review && saved.review.id;
     if (!id) return;
@@ -1341,6 +1351,7 @@ int main(void)
     problems: () => { selectExercise(ORDER[0]); $('code-editor').focus(); },
     plan: () => showView('plan'),
     sandbox: () => { showView('sandbox'); sandbox.focus(); },
+    interview: () => { showView('interview'); window.scrollTo({ top: 0 }); },
   };
   document.querySelectorAll('.welcome-path').forEach((button) => button.addEventListener('click', () => {
     WELCOME_PATHS[button.dataset.path]();
@@ -1630,6 +1641,290 @@ int main(void)
   $('mock-overview').addEventListener('click', () => { mockView = 'intro'; renderMock(); });
   $('mock-banner-back').addEventListener('click', () => { showView('mock'); window.scrollTo({ top: 0 }); });
 
+  /* ------------------------------------------------ interview practice run
+   * Spoken questions about the learner's own experience, from interview.js.
+   * Nothing is auto-graded: the learner answers out loud, opens the guide,
+   * then rates the answer. saved.interview holds:
+   *   ratings: { id: { r: 'work'|'ok'|'good', at: 'YYYY-MM-DD' } }  latest per question
+   *   notes:   { id: text }                                          the learner's own answer notes
+   *   run:     { ids, i, qStart, revealed, times: {id: s}, ratings: {id: r} }  a run in progress
+   *   history: [{ at, ids, ratings, times }]                         finished runs, newest first
+   * A run survives leaving the page; the clock for the open question restarts. */
+  const IV = Object.fromEntries(INTERVIEW.map((q) => [q.id, q]));
+  const IV_ROUND = Object.fromEntries(INTERVIEW_ROUNDS.map((r) => [r.id, r]));
+  const IV_RATES = { work: 'Needs work', ok: 'Okay', good: 'Strong' };
+  const IV_RANK = { work: 0, none: 1, ok: 2, good: 3 };   // weakest first when picking questions
+  const IV_SHORT = [['opening', 1, ['intro']], ['lead', 1], ['technical', 2], ['behavioural', 1]];
+  const IV_FULL = [['opening', 1, ['intro']], ['story', 1], ['lead', 1], ['technical', 3], ['behavioural', 2], ['logistics', 1, [], ['log-questions']], ['logistics', 1, ['log-questions']]];
+  if (!saved.interview || typeof saved.interview !== 'object') saved.interview = {};
+  const ivs = saved.interview;
+  ivs.ratings ||= {}; ivs.notes ||= {}; ivs.history ||= [];
+  if (ivs.run && !(Array.isArray(ivs.run.ids) && ivs.run.ids.every((id) => IV[id]))) delete ivs.run;   // a question was removed
+  let ivFilter = 'all', ivView = 'home';
+
+  const ivRating = (id) => (ivs.ratings[id] ? ivs.ratings[id].r : 'none');
+  const ivWeak = () => INTERVIEW.filter((q) => ivRating(q.id) === 'work').map((q) => q.id);
+
+  /* From one round: the fixed ids first, then the weakest and least recently
+     practised, shuffled within each level so runs vary. */
+  function ivPick(round, count, fixed = [], exclude = [], taken = new Set()) {
+    const picked = fixed.filter((id) => IV[id] && !taken.has(id));
+    const pool = shuffle(INTERVIEW.filter((q) => q.round === round && !taken.has(q.id) && !picked.includes(q.id) && !exclude.includes(q.id) && !fixed.includes(q.id)))
+      .sort((a, b) => IV_RANK[ivRating(a.id)] - IV_RANK[ivRating(b.id)] || (ivs.ratings[a.id]?.at || '').localeCompare(ivs.ratings[b.id]?.at || ''));
+    return [...picked, ...pool.map((q) => q.id)].slice(0, Math.max(count, picked.length));
+  }
+
+  function ivStart(kind) {
+    let ids = [];
+    if (kind === 'weak') ids = shuffle(ivWeak()).slice(0, 10);
+    if (!ids.length) {
+      const taken = new Set();
+      (kind === 'full' ? IV_FULL : IV_SHORT).forEach(([round, n, fixed, exclude]) => ivPick(round, n, fixed, exclude, taken).forEach((id) => { taken.add(id); ids.push(id); }));
+    }
+    ivs.run = { ids, i: 0, qStart: Date.now(), revealed: false, times: {}, ratings: {} };
+    persist();
+    renderInterview();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function ivFinish() {
+    const run = ivs.run;
+    if (!run) return;
+    stopRecording();
+    const done = run.ids.filter((id) => run.ratings[id]);
+    if (done.length) {
+      ivs.history.unshift({ at: new Date().toISOString(), ids: done, ratings: run.ratings, times: run.times });
+      ivs.history.length = Math.min(ivs.history.length, 10);
+    }
+    delete ivs.run;
+    ivView = done.length ? 'result' : 'home';
+    persist();
+    renderInterview();
+    renderProgress();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function ivAdvance() {
+    const run = ivs.run;
+    stopRecording();
+    run.i++;
+    run.qStart = Date.now();
+    run.revealed = false;
+    persist();
+    if (run.i >= run.ids.length) ivFinish();
+    else { renderInterview(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  }
+
+  function ivRate(r) {
+    const run = ivs.run, id = run.ids[run.i];
+    run.ratings[id] = r;
+    ivs.ratings[id] = { r, at: dayKey() };
+    logActivity();   // counts toward the practice streak
+    ivAdvance();
+  }
+
+  function ivReveal() {
+    const run = ivs.run, id = run.ids[run.i];
+    run.times[id] = Math.round((Date.now() - run.qStart) / 1000);
+    run.revealed = true;
+    stopRecording();
+    persist();
+    renderInterview();
+    $('iv-round').scrollIntoView({ behavior: 'smooth', block: 'start' });   // keep the question in view above its guide
+  }
+
+  const ivList = (cls, items) => {
+    const ul = document.createElement(cls === 'outline' ? 'ol' : 'ul');
+    ul.className = `iv-${cls}`;
+    ul.append(...items.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+    return ul;
+  };
+  const ivHeading = (text) => Object.assign(document.createElement('h4'), { textContent: text });
+
+  /* The guide for one question: what they test, the points, pitfalls,
+     likely follow-ups, and the learner's own notes. */
+  function ivGuide(q) {
+    const box = document.createElement('div');
+    box.className = 'iv-guide';
+    const why = document.createElement('p');
+    why.className = 'iv-why';
+    why.append(Object.assign(document.createElement('b'), { textContent: 'What they are testing: ' }), q.why);
+    box.append(why, ivHeading('Points to hit'), ivList('outline', q.outline));
+    if (q.avoid.length) box.append(ivHeading('Avoid'), ivList('avoid', q.avoid));
+    if (q.followups.length) box.append(ivHeading('Likely follow-ups'), ivList('followups', q.followups));
+    const label = document.createElement('label');
+    label.className = 'iv-notes-label';
+    label.textContent = 'My answer notes';
+    const notes = document.createElement('textarea');
+    notes.className = 'iv-notes';
+    notes.placeholder = 'Your own version: the real example, the numbers, the result. Saved in this browser.';
+    notes.value = ivs.notes[q.id] || '';
+    notes.addEventListener('input', () => {
+      if (notes.value.trim()) ivs.notes[q.id] = notes.value; else delete ivs.notes[q.id];
+      persist();
+    });
+    label.append(notes);
+    box.append(label);
+    return box;
+  }
+
+  const ivChip = (r) => {
+    const s = document.createElement('span');
+    s.className = `iv-chip ${r}`;
+    s.textContent = r === 'none' ? 'Not practised' : IV_RATES[r];
+    return s;
+  };
+
+  function renderInterviewMeta() {
+    const run = ivs.run;
+    $('interview-button-meta').textContent = run ? `In progress · question ${Math.min(run.i + 1, run.ids.length)} of ${run.ids.length}` : 'Answer out loud about your own experience';
+  }
+
+  function renderInterview() {
+    renderInterviewMeta();
+    const run = ivs.run;
+    $('iv-home').hidden = !!run || ivView !== 'home';
+    $('iv-run').hidden = !run;
+    $('iv-result').hidden = !!run || ivView !== 'result';
+    if (run) renderIvRun(run);
+    else if (ivView === 'result' && ivs.history.length) renderIvResult(ivs.history[0]);
+    else { ivView = 'home'; $('iv-home').hidden = false; $('iv-result').hidden = true; renderIvHome(); }
+  }
+
+  function renderIvHome() {
+    const counts = { work: 0, ok: 0, good: 0, none: 0 };
+    INTERVIEW.forEach((q) => counts[ivRating(q.id)]++);
+    const stat = (label, value, cls = '') => `<div class="mock-stat ${cls}"><span>${label}</span><b>${value}</b></div>`;
+    $('iv-stats').innerHTML = stat('Practised', `${INTERVIEW.length - counts.none} / ${INTERVIEW.length}`) + stat('Strong', counts.good, 'good') + stat('Okay', counts.ok, 'ok') + stat('Needs work', counts.work, 'work');
+    const weak = counts.work;
+    $('iv-start-weak').disabled = !weak;
+    $('iv-weak-meta').textContent = weak ? `${Math.min(weak, 10)} question${weak === 1 ? '' : 's'} you marked needs work` : 'Questions you mark "needs work" collect here';
+
+    const h = ivs.history;
+    $('iv-history').innerHTML = h.length ? `<table class="mock-history"><thead><tr><th>DATE</th><th>QUESTIONS</th><th>STRONG</th><th>OKAY</th><th>NEEDS WORK</th></tr></thead><tbody>${
+      h.map((x) => { const c = (r) => x.ids.filter((id) => x.ratings[id] === r).length; return `<tr><td>${dateLabel(x.at)}</td><td>${x.ids.length}</td><td><b>${c('good')}</b></td><td>${c('ok')}</td><td>${c('work')}</td></tr>`; }).join('')
+    }</tbody></table>` : '';
+
+    const filters = [{ id: 'all', short: 'All' }, ...INTERVIEW_ROUNDS];
+    $('iv-filter').replaceChildren(...filters.map((f) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'quiz-part';
+      b.textContent = f.short;
+      b.setAttribute('aria-pressed', String(ivFilter === f.id));
+      b.addEventListener('click', () => { ivFilter = f.id; renderIvHome(); });
+      return b;
+    }));
+    $('iv-round-blurb').textContent = ivFilter === 'all' ? 'Open any question to read its guide and write your own answer notes.' : IV_ROUND[ivFilter].blurb;
+
+    const qs = INTERVIEW.filter((q) => ivFilter === 'all' || q.round === ivFilter);
+    $('iv-bank').replaceChildren(...qs.map((q) => {
+      const d = document.createElement('details');
+      d.className = 'iv-item';
+      const s = document.createElement('summary');
+      const text = document.createElement('span');
+      text.className = 'iv-item-text';
+      text.append(Object.assign(document.createElement('small'), { textContent: `${IV_ROUND[q.round].short.toUpperCase()} · ABOUT ${clock(q.seconds)}${ivs.notes[q.id] ? ' · HAS NOTES' : ''}` }), Object.assign(document.createElement('b'), { textContent: q.prompt }));
+      s.append(text, ivChip(ivRating(q.id)));
+      d.append(s);
+      d.addEventListener('toggle', () => { if (d.open && d.children.length === 1) d.append(ivGuide(q)); }, { once: false });
+      return d;
+    }));
+  }
+
+  function renderIvRun(run) {
+    const id = run.ids[run.i], q = IV[id];
+    $('iv-status').textContent = `Question ${run.i + 1} of ${run.ids.length}`;
+    $('iv-round').textContent = IV_ROUND[q.round].title;
+    $('iv-prompt').textContent = q.prompt;
+    $('iv-reveal-row').hidden = run.revealed;
+    $('iv-rate').hidden = !run.revealed;
+    $('iv-skip').hidden = run.revealed;
+    $('iv-record').hidden = run.revealed || !canRecord;
+    $('iv-guide').replaceChildren(...(run.revealed ? [ivGuide(q)] : []));
+    if (!run.revealed) { $('iv-audio').hidden = true; $('iv-record-note').textContent = ''; }
+    renderIvClock();
+  }
+
+  function renderIvClock() {
+    const run = ivs.run;
+    if (!run || run.i >= run.ids.length) return;
+    const id = run.ids[run.i], target = IV[id].seconds;
+    const secs = run.revealed ? run.times[id] : Math.round((Date.now() - run.qStart) / 1000);
+    $('iv-timer').textContent = `${clock(secs)} / ${clock(target)}`;
+    $('iv-timer').className = `timer${secs > target ? ' over' : run.revealed ? ' done' : ''}`;
+    $('iv-timer').title = `Target length about ${clock(target)}`;
+  }
+  setInterval(() => { if (ivs.run && !ivs.run.revealed && saved.view === 'interview') renderIvClock(); }, 1000);
+
+  function renderIvResult(h) {
+    const c = (r) => h.ids.filter((id) => h.ratings[id] === r).length;
+    const good = c('good'), ok = c('ok'), work = c('work');
+    $('iv-score').textContent = `${good + ok}/${h.ids.length}`;
+    $('iv-verdict').textContent = work === 0 ? 'Every answer held up. Do another run in a few days.' : work <= 2 ? 'Mostly there. Tighten the answers marked needs work.' : 'Worth another pass before the real interview.';
+    const over = h.ids.filter((id) => (h.times[id] || 0) > IV[id].seconds).length;
+    $('iv-summary').textContent = `${good} strong, ${ok} okay and ${work} needing work.${over ? ` ${over} answer${over === 1 ? '' : 's'} ran over the target length.` : ''} Write your own version of the weak ones in their notes, then say them out loud again.`;
+    $('iv-again').disabled = !ivWeak().length;
+    $('iv-result-list').replaceChildren(...h.ids.map((id) => {
+      const q = IV[id], d = document.createElement('details');
+      d.className = 'iv-item';
+      const s = document.createElement('summary');
+      const text = document.createElement('span');
+      text.className = 'iv-item-text';
+      const t = h.times[id];
+      text.append(Object.assign(document.createElement('small'), { textContent: `${IV_ROUND[q.round].short.toUpperCase()}${t !== undefined ? ` · ${clock(t)} OF ABOUT ${clock(q.seconds)}` : ''}` }), Object.assign(document.createElement('b'), { textContent: q.prompt }));
+      s.append(text, ivChip(h.ratings[id]));
+      d.append(s, ivGuide(q));
+      if (h.ratings[id] === 'work') d.open = true;
+      return d;
+    }));
+  }
+
+  /* Optional recording, so the learner can hear their own answer. Audio
+     stays in memory for this tab only and is never saved or uploaded. */
+  const canRecord = typeof window.MediaRecorder === 'function' && !!navigator.mediaDevices?.getUserMedia;
+  let recorder = null, recordUrl = null;
+  async function startRecording() {
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (_) { $('iv-record-note').textContent = 'Microphone not available. Allow it in the browser to record.'; return; }
+    const chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.addEventListener('dataavailable', (e) => { if (e.data.size) chunks.push(e.data); });
+    recorder.addEventListener('stop', () => {
+      stream.getTracks().forEach((t) => t.stop());
+      if (recordUrl) URL.revokeObjectURL(recordUrl);
+      recordUrl = chunks.length ? URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType })) : null;
+      recorder = null;
+      $('iv-record-button').textContent = '● Record again';
+      $('iv-record-button').classList.remove('recording');
+      const audio = $('iv-audio');
+      audio.hidden = !recordUrl;
+      if (recordUrl) audio.src = recordUrl;
+      $('iv-record-note').textContent = recordUrl ? 'Play it back before you open the guide.' : '';
+    });
+    recorder.start();
+    $('iv-record-button').textContent = '■ Stop recording';
+    $('iv-record-button').classList.add('recording');
+    $('iv-audio').hidden = true;
+    $('iv-record-note').textContent = 'Recording… answer now.';
+  }
+  function stopRecording() { if (recorder && recorder.state !== 'inactive') recorder.stop(); }
+  $('iv-record-button').addEventListener('click', () => (recorder ? stopRecording() : startRecording()));
+
+  document.querySelectorAll('.iv-start').forEach((b) => b.addEventListener('click', () => ivStart(b.dataset.run)));
+  $('iv-reveal').addEventListener('click', ivReveal);
+  document.querySelectorAll('.iv-rate-button').forEach((b) => b.addEventListener('click', () => ivRate(b.dataset.rate)));
+  $('iv-skip').addEventListener('click', ivAdvance);
+  $('iv-end').addEventListener('click', () => {
+    const answered = ivs.run.ids.filter((id) => ivs.run.ratings[id]).length;
+    if (!confirm(answered ? `End the run now? The ${answered} answer${answered === 1 ? '' : 's'} you rated are kept.` : 'End the run? Nothing has been rated yet, so it will not be saved.')) return;
+    ivFinish();
+  });
+  $('iv-overview').addEventListener('click', () => { ivView = 'home'; renderInterview(); window.scrollTo({ top: 0 }); });
+  $('iv-again').addEventListener('click', () => ivStart('weak'));
+  renderInterviewMeta();
+
   /* ---------------------------------------------------------- share links
    * A link carries the sandbox code and stdin in the URL hash, deflated and
    * base64url-encoded, so nothing is uploaded: #sandbox=<data>. */
@@ -1805,7 +2100,7 @@ int main(void)
   startChecker();
   selectExercise(active);
   if (saved.mock && mockLeft() <= 0) finishMock();   // time ran out while the page was closed
-  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review'].includes(startView)) showView(startView);
+  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview'].includes(startView)) showView(startView);
   if (firstVisit) showView('welcome');
   openSharedLink();
 })();

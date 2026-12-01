@@ -35,6 +35,7 @@
       <button class="plan-button" id="quiz-button" type="button" aria-pressed="false"><span class="plan-button-icon" aria-hidden="true">?</span><span class="plan-button-text"><b id="quiz-button-label">Study guide and quiz</b><small id="quiz-button-meta">Read the notes, then test yourself</small></span></button>
       <button class="plan-button" id="notes-button" type="button" aria-pressed="false"><span class="plan-button-icon" aria-hidden="true">≡</span><span class="plan-button-text"><b id="notes-button-label">Learning guide</b><small>What to remember and understand</small></span></button>
       <button class="plan-button" id="mock-button" type="button" aria-pressed="false"><span class="plan-button-icon" aria-hidden="true">⏱</span><span class="plan-button-text"><b id="mock-button-label">Mock interview test</b><small id="mock-button-meta">Timed questions and coding, scored</small></span></button>
+      <button class="plan-button" id="interview-button" type="button" aria-pressed="false"><span class="plan-button-icon" aria-hidden="true">Q&amp;A</span><span class="plan-button-text"><b id="interview-button-label">Interview practice run</b><small id="interview-button-meta">Answer out loud about your own experience</small></span></button>
       <button class="plan-button" id="sandbox-button" type="button" aria-pressed="false"><span class="plan-button-icon" aria-hidden="true">{ }</span><span class="plan-button-text"><b id="sandbox-button-label">C sandbox</b><small>Write and run any C program</small></span></button>
       <section class="progress-card" aria-live="polite">
         <div class="progress-heading"><div><span class="eyebrow">YOUR PROGRESS</span><h2>Problems solved</h2></div><strong id="progress-count">0 / 0</strong></div>
@@ -112,6 +113,44 @@
           <div class="run-row"><button class="next-button" id="mock-overview" type="button">Past results</button><button class="run-button" id="mock-again" type="button">Take another test →</button></div>
         </section>
       </article>
+      <article class="plan-panel interview-panel" id="interview-panel" hidden>
+        <section id="iv-home">
+          <p class="plan-intro">The spoken part of the interview, built from your resume: <b>tell me about yourself</b>, deep dives into your own projects, leading the team, behavioural stories and the Singapore questions. A practice run asks one question at a time like an interviewer would. Answer <b>out loud</b> before you look at the guide, then rate yourself honestly.</p>
+          <div class="iv-stats" id="iv-stats"></div>
+          <div class="iv-starts" id="iv-starts">
+            <button class="iv-start" type="button" data-run="short"><b>Short run</b><span>5 questions · about 10 minutes</span></button>
+            <button class="iv-start" type="button" data-run="full"><b>Full run</b><span>10 questions across every round · about 25 minutes</span></button>
+            <button class="iv-start" type="button" data-run="weak" id="iv-start-weak"><b>Practise my weak answers</b><span id="iv-weak-meta"></span></button>
+          </div>
+          <ul class="mock-rules">
+            <li>Speak as if the interviewer is in front of you. Each question shows a target length; going well over it is a sign to tighten the answer.</li>
+            <li>Use <b>Record my answer</b> to hear yourself back. Recordings stay in this tab and are gone when you leave it.</li>
+            <li>Words in [square brackets] in a guide are for your own specifics. Write your version in <b>My answer notes</b>; notes are saved in this browser and included in Export progress.</li>
+          </ul>
+          <div id="iv-history"></div>
+          <h3 class="mock-part">Question bank</h3>
+          <div class="quiz-parts iv-filter" id="iv-filter" role="group" aria-label="Show questions from"></div>
+          <p class="mock-note" id="iv-round-blurb"></p>
+          <div class="iv-bank" id="iv-bank"></div>
+        </section>
+        <section id="iv-run" hidden>
+          <div class="mock-bar"><span class="timer" id="iv-timer" role="timer"></span><span class="mock-status" id="iv-status"></span><button class="text-button" id="iv-skip" type="button">Skip</button><button class="next-button" id="iv-end" type="button">End run</button></div>
+          <span class="iv-round" id="iv-round"></span>
+          <p class="iv-prompt" id="iv-prompt"></p>
+          <div class="iv-record" id="iv-record" hidden><button class="next-button" id="iv-record-button" type="button">● Record my answer</button><audio id="iv-audio" controls hidden></audio><span class="mock-note" id="iv-record-note"></span></div>
+          <div class="run-row" id="iv-reveal-row"><div class="run-hint">Answer out loud first, then check yourself against the guide.</div><button class="run-button" id="iv-reveal" type="button">I've answered · show the guide</button></div>
+          <div id="iv-guide"></div>
+          <div class="iv-rate" id="iv-rate" hidden>
+            <b>How did that answer go?</b>
+            <div class="iv-rate-buttons"><button type="button" class="iv-rate-button work" data-rate="work">Needs work</button><button type="button" class="iv-rate-button ok" data-rate="ok">Okay</button><button type="button" class="iv-rate-button good" data-rate="good">Strong</button></div>
+          </div>
+        </section>
+        <section id="iv-result" hidden>
+          <div class="mock-score"><strong id="iv-score"></strong><div><h3 id="iv-verdict"></h3><p id="iv-summary"></p></div></div>
+          <div id="iv-result-list"></div>
+          <div class="run-row"><button class="next-button" id="iv-overview" type="button">Back to the overview</button><button class="run-button" id="iv-again" type="button">Practise the weak ones →</button></div>
+        </section>
+      </article>
       <article class="plan-panel review-panel" id="review-panel" hidden>
         <p class="plan-intro">Smart review brings back quiz questions you missed and problems you solved a while ago, just before you would forget them. Each clean answer pushes an item further out (1, 3, 7, 16, 35, then 90 days); a miss, a hint or a slow solve brings it back tomorrow.</p>
         <div class="review-stats" id="review-stats"></div>
@@ -140,6 +179,7 @@
           <button class="welcome-path" type="button" data-path="learn"><span class="welcome-icon" aria-hidden="true">?</span><b>I am learning C</b><span>Read the study guides on C, pointers and memory, with a short quiz after each one.</span></button>
           <button class="welcome-path" type="button" data-path="problems"><span class="welcome-icon" aria-hidden="true">✓</span><b>I am preparing for embedded or firmware interviews</b><span>Solve <span id="welcome-count">the</span> classic problems, from bit tricks to software timers. A real compiler checks each answer.</span></button>
           <button class="welcome-path" type="button" data-path="plan"><span class="welcome-icon" aria-hidden="true">14</span><b>I am interviewing for network platform roles</b><span>Follow the 14-day plan: problems, study questions and a quiz for each day.</span></button>
+          <button class="welcome-path" type="button" data-path="interview"><span class="welcome-icon" aria-hidden="true">Q&amp;A</span><b>I have an interview coming up</b><span>Rehearse the spoken questions about your own experience: tell me about yourself, project deep dives, leadership and behavioural stories.</span></button>
           <button class="welcome-path" type="button" data-path="sandbox"><span class="welcome-icon" aria-hidden="true">{ }</span><b>I want to try some C</b><span>Open the sandbox, write any program and run it straight away.</span></button>
         </div>
         <p class="welcome-note">Stuck on a problem? Each one has hints and a model solution. Your progress is saved in this browser; use <b>Export progress</b> to keep a backup.</p>

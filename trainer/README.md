@@ -56,6 +56,27 @@ The service worker (`dist/sw.js`) is generated at build time from `sw-template.j
 
 The **Mock interview test** rehearses a whole embedded interview round: 10 concept questions dealt across topics (networking left out), then two coding problems, one easier and one harder, under one clock of 30 to 50 minutes. There are no hints and no feedback until you submit. The test problems start from the starter code in their own drafts, so your saved work is untouched, and the test submits itself when time runs out, even if the page was closed. The scorecard weighs the questions 40% and the coding 60%, lists the missed questions with explanations, links the study guides for weak topics and the problems to retry, and keeps a history of the last 10 attempts.
 
+## Rehearse: interview practice run
+
+The **Interview practice run** covers the spoken part of the interview, built from my resume: 42 questions in six rounds.
+
+| Round | What it covers |
+|---|---|
+| Opening and motivation | Tell me about yourself, why leave, why Singapore, why this company, strengths and a weakness |
+| Leading the team | The Modem Section Lead role: priorities, a struggling engineer, leading change, leading former peers, cross-site work, being hands-on |
+| Technical deep dives | The resume lines interviewers dig into: the hardest bug, A/B firmware updates, test design, bootloaders, CAN, BSW, a modem driver, IMS, integrating changes, EN 18031, ISR data sharing, Qualcomm tools, and a walkthrough of the firmware project in this repository |
+| Your career story | Why a general embedded role, mechatronics to software, three companies in five years, five years from now |
+| Behavioural (STAR) | Disagreement, mistake, deadline, customer issue, explaining to non-engineers, learning fast, disagreeing with a manager |
+| Singapore and closing | Notice period, work pass, salary, relocation, and the questions to ask them |
+
+- A **short run** (5 questions, about 10 minutes) or a **full run** (10 questions across every round, about 25 minutes) asks one question at a time and always opens with *tell me about yourself*. Questions you rated *needs work* or have not practised come first. **Practise my weak answers** runs only the ones marked *needs work*.
+- Each question shows a target length and a clock. Answer **out loud**, then open the guide: what the interviewer is testing, the points to hit, what to avoid and the likely follow-ups. Rate the answer *Needs work*, *Okay* or *Strong*.
+- **Record my answer** records from the microphone so you can hear yourself back. The audio stays in memory for that tab only; it is never saved or uploaded.
+- **My answer notes** under each guide keep your own version of the answer. Text in [square brackets] in a guide marks the specifics only you can fill in, such as numbers and outcomes.
+- The **question bank** lists every question by round with your latest rating, and the overview keeps the last 10 runs. Ratings, notes and history are saved with the rest of your progress, so **Export progress** includes them. Each rated answer counts toward the practice streak.
+
+The questions live in `interview.js`. This repository is public, so keep them to what is on the public resume: no customer data, chipset part numbers, internal ticket ids or anything confidential about an employer. Write private specifics in the notes, which stay in your browser.
+
 ## Tools
 
 - The **C sandbox** is a free editor for trying things out: write any C program, give it optional stdin, and choose **Run** to see its output and exit code. It uses the same strict flags as the problems. **Copy share link** puts the code and input into the part of a link after `#`, so nothing is uploaded; whoever opens it sees that code, and their own saved draft is only replaced once they edit it.
@@ -71,7 +92,7 @@ pnpm install
 pnpm dev
 ```
 
-Open the local URL shown by Vite. `pnpm build` creates a static production site in `dist/`, and `pnpm verify` checks the content (see [Adding a problem](#adding-a-problem)). GitHub Actions runs both builds and `pnpm verify` on every push and pull request (`.github/workflows/trainer.yml`).
+Open the local URL shown by Vite. `pnpm build` creates a static production site in `dist/`, and `pnpm verify` checks the content (see [Adding a problem](#adding-a-problem)), including the shape of every interview question. GitHub Actions runs both builds and `pnpm verify` on every push and pull request (`.github/workflows/trainer.yml`).
 
 ### One-file version for offline study
 
@@ -94,6 +115,7 @@ Open the local URL shown by Vite. `pnpm build` creates a static production site 
 | `checks.js`, `compiler-worker.js` | The checker and the worker that runs the compiler |
 | `guide.js`, `quiz.js` | The topic study guides and their quiz questions |
 | `plan.js`, `plan-guide.js` | The 14-day plan, and each day's guide and quiz |
+| `interview.js` | The interview practice run questions and their answer guides |
 | `notes.js` | The learning guide |
 | `verify-solutions.mjs` | `pnpm verify`: checks every starter, model solution and printed quiz answer |
 | `build-single.mjs` | `pnpm build:single`: the offline one-file build |
