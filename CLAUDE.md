@@ -1,0 +1,110 @@
+# CLAUDE.md
+
+Guide for AI coding agents working in this repository.
+
+## What this is
+
+Two independent halves in one repo:
+
+1. **Embedded C Trainer** (`trainer/`): the main product. A Vite web app for embedded/firmware interview prep. Clang compiled to WebAssembly (`@live-codes/clang-wasm`) compiles and checks learner C in a Web Worker. Plain ES modules, no framework, no TypeScript.
+2. **Cellular IoT firmware core** (`firmware/`, `tests/`, `tools/`): host-testable C11 (UART ring buffer, AT parser, modem state machine, telemetry frames). It has C unit tests and a Python modem simulator for integration tests.
+
+Docs and plans live in `docs/`. The repo is **public**: no employer code, credentials, customer/carrier data or confidential module details (see README "Safety and confidentiality").
+
+## Commands
+
+### Firmware (repo root; needs gcc or clang, plus Python 3.9+ with the standard library only)
+
+```sh
+python tools/run_tests.py                  # build + C unit tests + integration tests
+python tools/run_tests.py --sanitize on    # require ASan+UBSan (what CI runs)
+python tools/run_tests.py --sanitize off   # plain build
+CC=clang python tools/run_tests.py         # choose compiler ($CC may be several words)
+python tools/build.py                      # build only: build/unit_tests, build/device
+python -m unittest discover -s tools -v    # integration tests only
+python tools/modem_sim.py --list           # simulator scenarios; --scenario <name>|all
+```
+
+Output goes to `build/`, which git ignores. On Windows the binaries get `.exe`.
+
+### Trainer (`cd trainer`; pnpm via corepack, pinned `pnpm@11.25.0`; Node >= 22.12)
+
+```sh
+pnpm install            # CI uses: pnpm install --frozen-lockfile
+pnpm dev                # vite on 127.0.0.1
+pnpm build              # copies clang assets into public/clang, then vite build -> dist/ (+ dist/sw.js)
+pnpm build:single       # node build-single.mjs -> dist-single/embedded-c-trainer.html
+pnpm preview            # serve dist/
+pnpm verify             # node verify-solutions.mjs: real-compiler content check (see below)
+node make-icons.mjs     # regenerate public/icons/
+```
+
+`dist/`, `dist-single/`, `public/clang/` and `node_modules/` are git-ignored build output. Do not edit them.
+
+**Playwright:** `tests/*.spec.js` and `playwright.config.js` exist, but they **cannot run as committed**. `package.json` has no `@playwright/test` dependency and no `test:e2e` script, even though the config comment says to run `pnpm build` then `pnpm test:e2e`. The specs also expect a CodeMirror editor (`.cm-*` classes) that the page does not use yet (see Gotchas). CI does not run them. Do not report them as passing.
+
+## CI (`.github/workflows/`)
+
+- `trainer.yml`: runs on every push to `main` and every PR, on Node 22 with corepack: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm build:single`, `pnpm verify`.
+- `firmware.yml`: runs only when `firmware/**`, `tests/**`, `tools/**` or the workflow file changes. It is a gcc + clang matrix on Python 3.12 running `python tools/run_tests.py --sanitize on`.
+
+## Firmware layout and conventions
+
+| Path | Contents |
+|---|---|
+| `firmware/include/*.h`, `firmware/src/*.c` | `hal.h` (2-function HAL: write bytes, set power), `ringbuf`, `at`, `modem`, `telemetry` |
+| `firmware/host/main.c` | Host program driven over stdin/stdout (`rx <hex>`, `tick <ms>`, `stats`, `quit`); protocol documented at top |
+| `tests/` | `test_harness.h` (`CHECK`, `CHECK_EQ`, `CHECK_STR`), one `run_*_tests` per file, called from `test_main.c` |
+| `tools/build.py` | Compiler discovery, flags, sanitizer probing |
+| `tools/modem_sim.py` | `SCENARIOS` dict (11 scenarios), each with its own expectations check |
+| `tools/test_integration.py` | `unittest`: device protocol, telemetry decoder, one test per scenario |
+
+- Flags: `-std=c11 -Wall -Wextra -Werror -pedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith -O1 -g`, plus `-fsanitize=address,undefined -fno-sanitize-recover=all` when the probe shows they really work.
+- No dynamic allocation and no `printf` in the core. All state lives in caller-owned structs.
+- Time is passed in (`modem_poll(m, now_ms)`) and compared wrap-safely with `(uint32_t)(now - start) >= len`. Tests use a fake HAL and a virtual clock; nothing sleeps.
+- Every retry or poll loop needs a test that proves it stops, and after how many attempts.
+- AT commands must be public (V.250, 3GPP TS 27.007). Design rationale is in `firmware/README.md`.
+- If you add a test file, add its `run_*_tests` call in `test_main.c`. `build.py` already globs `tests/*.c`.
+
+## Trainer layout
+
+| File | Role |
+|---|---|
+| `index.html`, `styles.css`, `app.js` | The page and all wired-up behaviour (`app.js` is about 2100 lines and imports the content modules directly) |
+| `problems.js` | `TOPICS`, `PROBLEMS`, `CHECKER_VERSION` |
+| `hints.js` | `HINTS[problemId] = { hints: [3], solution, explain }` |
+| `checks.js`, `compiler-worker.js` | Builds the harness and runs checks/programs; the worker hosts clang |
+| `quiz.js` / `guide.js` | `QUIZ_TOPICS` + `QUIZ` / `GUIDE` keyed by quiz topic id |
+| `plan.js` / `plan-guide.js` | 14-day network-platform plan / `DAY_GUIDES` (per-day guide + 5-question quiz) |
+| `notes.js` | Learning guide: `NOTES` areas (`remember`, `understand`, links to `topics` and `days`) |
+| `interview.js` | `INTERVIEW_ROUNDS` + `INTERVIEW` (spoken practice run, from the author's public resume) |
+| `verify-solutions.mjs`, `build-single.mjs`, `vite.config.js` + `sw-template.js` | Verify, one-file build, offline service-worker plugin |
+| `supabase-trainer.js`, `supabase-schema.sql`, `.env.example` | Automatic cloud backup, no sign-in (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`): polls the localStorage progress every 5 s and uploads it on change under a per-browser backup code, via the `trainer_backup_save` / `trainer_backup_load` security-definer RPCs. Run the schema file by hand in the Supabase SQL editor after changing it |
+| `ui/*.js`, `code-editor.js`, `answers.js`, `behavioural.js` | **Not imported by `app.js` or `index.html` yet** (see Gotchas) |
+
+The checker compiles with `-std=c11 -Wall -Wextra -Werror -pedantic` and UBSan in trap mode (`checks.js`, `COMPILE_ARGS`). The learner's `main` is renamed with `#define main learner_demo_main`, and `#line` directives map diagnostics back to the learner's file.
+
+## Adding content
+
+**Problem** (`problems.js`): fields `id, topic (one of TOPICS), title, summary, difficulty ('Easy'|'Medium'|'Hard'), minutes, filename, description (plain text), requirements (HTML), followups [HTML], starter, prelude, checks [[label, C expr]], forbid? [[label, RegExp]]`. Check labels must not contain `"`. Use the `` C`...` `` tag for multi-line C. Then:
+- Add `HINTS[id]` in `hints.js`: 3 graded hints (verify requires at least 2), a full `solution` file and `explain`.
+- `pnpm verify` fails if the starter does not compile, if the starter already passes, if the solution fails any check, if the solution's `main` crashes, or if `HINTS` has an id that matches no problem.
+- Bump `CHECKER_VERSION` if checks on existing problems get stricter.
+- Optional: add the id to a day's `problems` in `plan.js`. Append `study` items at the end, because progress is stored by position.
+- A new topic also needs a row in `TOPICS`. If it is role-specific, consider `MOCK_SKIP_TOPICS` in `app.js`.
+
+**Quiz question** (`quiz.js`): `id` (unique and stable, because answers are saved by id), `topic` (a `QUIZ_TOPICS` id), `prompt`, `options` (4; keys 1-4 select one), `answer` (0-based index), `explain`. For "what does this print?" questions, add `verify: { program, prints }`; `pnpm verify` compiles and runs `program` and requires exact output. A new quiz topic needs a `QUIZ_TOPICS` entry, a `GUIDE[topicId]` entry (`intro`, `sections: [{title, body}]`, `tips`) and ideally a `notes.js` link. Role-specific topics go in `MOCK_SKIP_QUIZ`.
+
+**Interview question** (`interview.js`): `id` (unique and stable), `round` (an `INTERVIEW_ROUNDS` id), `seconds` (30-600), `prompt`, `why`, `outline` (at least 2), `avoid` [], `followups` []. Ids `intro` and `log-questions` must exist. Keep to public-resume facts.
+
+All content strings are trusted static HTML: escape `<`, `>` and `&` in code text.
+
+**After any content change, update the hard-coded counts** in `README.md` (the trainer bullets: problems, topics, the easy/medium/hard split, guides, quiz questions, interview questions) and in `trainer/README.md` (the problem count and split, the per-topic table, the quiz count, the learning-guide area count, interview questions and rounds). The UI computes its counts at runtime. To get the real numbers, import the modules in Node, for example `node -e "import('./problems.js').then(m=>console.log(m.PROBLEMS.length))"` from `trainer/`.
+
+## Gotchas
+
+- **Half-finished refactor:** commit `908aaee` added `ui/` modules, `code-editor.js` (which imports `@codemirror/*` and `@lezer/highlight`, none of them installed), `answers.js` (model answers to follow-ups, missing for the 9 storage problems) and `behavioural.js`. The live page still uses `<textarea>` editors and the inline logic in `app.js`. Edit `app.js` for behaviour changes unless you are deliberately finishing that migration. The `answers.js` header claims `pnpm verify` checks it; it does not.
+- Rebuild `dist-single` after content changes if you want the offline file current (CI only checks that it builds).
+- localStorage key `embedded-c-trainer-week1-v1` holds all progress. Renaming ids for problems, quiz questions, interview questions or plan items orphans saved progress.
+- The first compile downloads about 28 MB of clang assets; `pnpm verify` takes a while.
+- Do not commit `.env*` (except `.env.example`) or a Supabase service-role key.

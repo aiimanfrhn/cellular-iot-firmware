@@ -11,7 +11,7 @@ The project started as a 12-week cellular IoT firmware portfolio plan. Interview
 
 The trainer lives in [`trainer/`](trainer/). Everything runs in the browser: clang compiled to WebAssembly builds and runs your code, so there is nothing to install and your code is not uploaded.
 
-- **51 coding problems** in ten topics: bits and registers, memory and pointers, lists and strings, data and protocols, math and signal processing, networking, platform and hardware, state machines, storage and NAND, and find the bug, where the starter code has planted bugs to fix (13 easy, 31 medium, 7 hard). Each problem has a target time, the follow-up questions interviewers ask next, three graded hints and a model solution.
+- **51 coding problems** in ten topics: bits and registers, memory and pointers, lists and strings, data and protocols, math and signal processing, networking, platform and hardware, state machines, storage and NAND, and find the bug, where the starter code has planted bugs to fix (14 easy, 30 medium, 7 hard). Each problem has a target time, the follow-up questions interviewers ask next, three graded hints and a model solution.
 - **Strict checking**: C11 with warnings as errors and undefined-behaviour traps, so a shift by 32 or a signed overflow fails instead of silently working. Compiler errors are marked on the line in the editor.
 - **Mock interview test**: 10 concept questions and 2 coding problems under one clock, with no hints until you submit, then a scorecard, the questions to review and what to study next.
 - **Interview practice run**: 46 spoken questions built from my resume, in six rounds (opening, leadership, technical deep dives, career story, behavioural and Singapore logistics). A run asks one question at a time with a target length; you answer out loud, can record yourself, then check the guide (what they are testing, points to hit, pitfalls, likely follow-ups), rate the answer and keep your own notes. Weak answers come back in the next run.
@@ -55,6 +55,7 @@ The [interview prep plan](docs/interview-prep-plan.md) lays this out week by wee
 | [`firmware/`](firmware/) | The cellular IoT firmware core: UART ring buffer, AT parser, modem state machine, telemetry frames, and a host program |
 | [`tests/`](tests/) | C unit tests for the firmware core |
 | [`tools/`](tools/) | Python modem simulator, integration tests and the test runner |
+| [`CLAUDE.md`](CLAUDE.md) | Commands, file map and content conventions for AI coding agents |
 
 ## Hands-on firmware project
 
