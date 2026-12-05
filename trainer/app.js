@@ -68,9 +68,7 @@ int main(void)
     const r = saved.results[id];
     return !!(r && r.passed && r.version === CHECKER_VERSION && draftFor(id) === r.code);
   };
-  /* Problems passed on another device, reported by supabase-trainer.js. */
-  let cloudPassed = new Set();
-  const isSolved = (id) => isCurrentPass(id) || cloudPassed.has(id);
+  const isSolved = (id) => isCurrentPass(id);
 
   /* ------------------------------------------------------------ checker state
    * pending remembers WHICH exercise was submitted, so a result is never filed
@@ -259,7 +257,6 @@ int main(void)
     const r = saved.results[id];
     if (pending && pending.exercise === id) return { cls: 'checking', mark: '…', text: 'Checking…' };
     if (isCurrentPass(id)) return { cls: 'solved', mark: '✓', text: 'Solved' };
-    if (cloudPassed.has(id)) return { cls: 'solved', mark: '✓', text: 'Solved on another device' };
     if (r && r.passed && r.version !== CHECKER_VERSION) return { cls: 'attempted', mark: '•', text: 'Re-run checks' };
     if (r && r.passed) return { cls: 'attempted', mark: '•', text: 'Draft changed' };
     if (r) return { cls: 'attempted', mark: '•', text: 'Needs work' };
@@ -2086,11 +2083,6 @@ int main(void)
   });
 
   /* ------------------------------------------------------------------ start */
-  window.addEventListener('trainer:cloud-progress', (event) => {
-    cloudPassed = new Set((event.detail || []).filter((id) => EXERCISES[id]));
-    renderProgress();
-  });
-
   const startView = saved.view;
   seedReview();
   buildProblemList();

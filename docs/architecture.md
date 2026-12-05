@@ -22,7 +22,7 @@ flowchart LR
   content --> page
   content --> checks
   page <--> store
-  page -. "trainer:result / trainer:cloud-progress" .- sync["supabase-trainer.js"]
+  store -. "polled, uploaded on change" .- sync["supabase-trainer.js"]
   sync <--> cloud
 ```
 
@@ -67,9 +67,9 @@ Everything lives in the browser's `localStorage`:
 
 A result only counts as a pass while it matches the current code and `CHECKER_VERSION`, so editing solved code, or making a problem's checks stricter, asks the learner to run the checks again.
 
-### Optional cloud sync
+### Automatic cloud backup
 
-`supabase-trainer.js` is a separate module that only talks to the page through two DOM events. The page fires `trainer:result` after every check, and the module answers with `trainer:cloud-progress`, a list of problems solved on any device. Without Supabase settings the module stays idle and the rest of the site works unchanged.
+`supabase-trainer.js` is a separate module that never talks to the page logic. Every few seconds, and when the tab is hidden, it reads the progress from `localStorage` and, if it changed, uploads it (in the Export progress format) under a random per-browser backup code. There is no sign-in: the database keeps only a hash of the code, and the browser reaches the table only through two security-definer functions. Restoring with a code from another device writes that backup to `localStorage` and reloads the page. Without Supabase settings the module stays idle and the rest of the site works unchanged.
 
 ### Builds and tooling
 
@@ -85,7 +85,7 @@ A result only counts as a pass while it matches the current code and `CHECKER_VE
 | Compile in the browser with clang compiled to WebAssembly | No server to run or pay for, works offline after the first load, and the learner's code is never uploaded | A ~28 MB first download, and a slower build than native clang |
 | Undefined-behaviour sanitizer in trap mode | Catches the bugs interviewers probe (shift by the full width, signed overflow, bad pointers) instead of letting them silently "work" | A trap loses the program's output, hence the per-check re-run |
 | `#line` directives around the learner's code | Errors point at the learner's own line numbers, which the editor can mark and link to | The harness must keep the learner's code first |
-| `localStorage` with export and import, cloud sync optional | Works with no account and no backend | Progress is per browser unless exported or synced |
+| `localStorage` with export and import, plus automatic cloud backup | Works with no account; the backup needs no sign-in | Moving progress to another device needs the backup code; the latest save wins |
 | Mock test problems use separate drafts | The test starts from the starter code without destroying the learner's own work | Two drafts can exist for the same problem while a test runs |
 | Share links carry the code in the URL hash, compressed with `deflate-raw` | Nothing is uploaded or stored on a server | Very long programs make long links |
 | Plain modules, no UI framework | A small, quick-loading page with nothing to upgrade | View switching is written by hand in `app.js` |

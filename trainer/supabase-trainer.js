@@ -1,142 +1,148 @@
 import { createClient } from '@supabase/supabase-js';
-import { CHECKER_VERSION, PROBLEMS } from './problems.js';
 
-/* Optional cloud backup. app.js owns the page and progress display; this
-   module only talks to Supabase:
-   - listens for 'trainer:result' (fired by app.js after every check) and
-     records passes in embedded_c_trainer_progress;
-   - fires 'trainer:cloud-progress' with the ids passed in the cloud, which
-     app.js counts as solved;
-   - uploads source code only when the learner chooses Submit checked code. */
+/* Automatic cloud backup, no sign-in. app.js owns the page and keeps all
+   progress in localStorage; this module only copies it to Supabase.
+
+   - Each browser makes a random backup code once and keeps it in
+     localStorage. The code is the only key to the backup: the database
+     stores a SHA-256 hash of it, and the table is reachable only through the
+     trainer_backup_save / trainer_backup_load functions in
+     supabase-schema.sql, so nobody can list or read other backups.
+   - Every few seconds, and when the page is hidden, the progress is uploaded
+     if it changed since the last upload. The upload uses the same shape as
+     Export progress: { app, format, exportedAt, progress, theme }.
+   - Restore asks for a code from another device, replaces this browser's
+     progress with that backup and from then on backs up to the same code. */
 
 const url = import.meta.env.VITE_SUPABASE_URL || '';
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
-const STORAGE_KEY = 'embedded-c-trainer-week1-v1';
-const TITLES = Object.fromEntries(PROBLEMS.map((p) => [p.id, p.title]));
+const STORAGE_KEY = 'embedded-c-trainer-week1-v1';   // app.js progress
+const THEME_KEY = 'embedded-c-trainer-theme';
+const CODE_KEY = 'embedded-c-trainer-backup-code';
+const LAST_KEY = 'embedded-c-trainer-backup-last';    // { hash, at } of the last upload
+const BACKUP_APP = 'embedded-c-trainer';
+const CHECK_EVERY_MS = 5000;
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  // no 0/O or 1/I
+
+const read = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const write = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
+
+/* 24 characters from a 32-letter alphabet: 120 random bits. */
+function newCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const chars = [...bytes].map((b) => ALPHABET[b % 32]).join('');
+  return chars.match(/.{4}/g).join('-');
+}
+const normalise = (value) => value.toUpperCase().replace(/[^A-Z0-9]/g, '').match(/.{1,4}/g)?.join('-') || '';
+
+async function sha256(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function ago(iso) {
+  if (!iso) return '';
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(iso).toLocaleDateString();
+}
 
 const root = document.querySelector('.progress-card');
 if (root) {
   const panel = document.createElement('section');
   panel.className = 'cloud-card';
   panel.innerHTML = `
-    <div class="cloud-heading"><div><span class="eyebrow">CLOUD BACKUP</span><h2>Your account</h2></div><span id="cloud-state">Loading…</span></div>
-    <p class="cloud-copy">Sign in to sync solved problems across devices. Your C source stays here unless you explicitly submit it.</p>
-    <form id="cloud-email-form" class="cloud-form"><label for="cloud-email">Email</label><input id="cloud-email" type="email" autocomplete="email" required placeholder="you@example.com"><button type="submit">Email sign-in link</button></form>
-    <div id="cloud-user-actions" class="cloud-actions hidden"><button id="cloud-submit" type="button">Submit checked code</button><button id="cloud-signout" class="cloud-signout" type="button">Sign out</button></div>
-    <p id="cloud-message" class="cloud-message" aria-live="polite"></p>
-    <ul id="cloud-progress" class="cloud-progress"></ul>`;
+    <div class="cloud-heading"><div><span class="eyebrow">AUTO BACKUP</span><h2>Cloud backup</h2></div><span id="cloud-state">Loading…</span></div>
+    <p class="cloud-copy">Your progress is backed up automatically. To move it to another device, enter this backup code there. Keep it private: anyone with the code can load your progress.</p>
+    <div class="cloud-code-row"><code id="cloud-code" class="cloud-code"></code><button id="cloud-copy" type="button">Copy</button></div>
+    <form id="cloud-restore-form" class="cloud-form"><label for="cloud-restore-code">Restore from another device</label><input id="cloud-restore-code" type="text" autocomplete="off" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"><button type="submit">Restore backup</button></form>
+    <p id="cloud-message" class="cloud-message" aria-live="polite"></p>`;
   root.insertAdjacentElement('afterend', panel);
 
   const $ = (id) => document.getElementById(id);
+  const state = (text) => { $('cloud-state').textContent = text; };
   const message = (value, error = false) => { $('cloud-message').textContent = value; $('cloud-message').classList.toggle('error', error); };
-  const readSaved = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (_) { return {}; } };
-  const reportCloud = (ids) => window.dispatchEvent(new CustomEvent('trainer:cloud-progress', { detail: ids }));
 
-  /* A local pass counts only if it was made under the current checks and the
-     saved code is still the code that passed. */
-  function currentPass(saved, id) {
-    const result = saved.results?.[id];
-    return result?.passed && result.version === CHECKER_VERSION && saved.code?.[id] === result.code ? result : null;
-  }
+  let code = read(CODE_KEY);
+  if (!code || normalise(code).length !== 29) { code = newCode(); write(CODE_KEY, code); }
+  $('cloud-code').textContent = code;
+
+  $('cloud-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(code); message('Backup code copied.'); }
+    catch (_) { message('Could not copy; select the code and copy it by hand.', true); }
+  });
 
   if (!url || !key) {
-    $('cloud-state').textContent = 'Not configured';
-    $('cloud-email-form').classList.add('hidden');
-    message('Cloud backup needs Vercel environment variables. Local coding and checks still work.');
+    state('Not configured');
+    $('cloud-restore-form').classList.add('hidden');
+    message('Cloud backup needs the Supabase environment variables. Progress still saves in this browser.');
   } else {
-    const db = createClient(url, key);
-    let user = null;
-    let cloudIds = new Set();
+    const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    let busy = false;
+    let lastAt = null;
+    try { lastAt = JSON.parse(read(LAST_KEY) || '{}').at || null; } catch (_) {}
 
-    function renderCloudList() {
-      const li = document.createElement('li');
-      li.textContent = `Backed up: ${cloudIds.size} of ${PROBLEMS.length} problems solved`;
-      $('cloud-progress').replaceChildren(li);
-    }
+    const showSaved = () => state(lastAt ? `Saved ${ago(lastAt)}` : 'Not saved yet');
 
-    async function refreshProgress() {
-      if (!user) return;
-      const { data, error } = await db.from('embedded_c_trainer_progress').select('exercise_id,passed,checked_at').eq('user_id', user.id);
-      if (error) { message('Could not load saved progress: ' + error.message, true); return; }
-      cloudIds = new Set((data || []).filter((row) => row.passed && TITLES[row.exercise_id]).map((row) => row.exercise_id));
-      renderCloudList();
-      reportCloud([...cloudIds]);
-    }
-
-    async function syncPass(id, result) {
-      if (!user || !result?.passed || !TITLES[id]) return;
-      const { error } = await db.from('embedded_c_trainer_progress').upsert({
-        user_id: user.id, exercise_id: id, passed: true, checked_at: result.at, updated_at: new Date().toISOString(),
-      }, { onConflict: 'user_id,exercise_id' });
-      if (error) { message('Solved locally; cloud sync failed: ' + error.message, true); return; }
-      cloudIds.add(id);
-      renderCloudList();
-      reportCloud([...cloudIds]);
-      message(`${TITLES[id]} synced to your account. Code is not uploaded.`);
-    }
-
-    /* After signing in, back up local passes the cloud does not have yet. */
-    async function syncLocalPasses() {
-      const saved = readSaved();
-      for (const p of PROBLEMS) {
-        const result = currentPass(saved, p.id);
-        if (result && !cloudIds.has(p.id)) await syncPass(p.id, result);
-      }
-    }
-
-    async function setSession(session) {
-      user = session?.user || null;
-      $('cloud-state').textContent = user ? 'Signed in · ' + (user.email || 'account') : 'Not signed in';
-      $('cloud-email-form').classList.toggle('hidden', !!user);
-      $('cloud-user-actions').classList.toggle('hidden', !user);
-      $('cloud-progress').replaceChildren();
-      cloudIds = new Set();
-      reportCloud([]);
-      if (user) { await refreshProgress(); await syncLocalPasses(); }
-      else message('Sign in to back up your progress across devices.');
-    }
-
-    window.addEventListener('trainer:result', (event) => {
-      const result = event.detail;
-      if (result?.passed) syncPass(result.exercise, result);
-    });
-
-    $('cloud-email-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const email = $('cloud-email').value.trim();
-      $('cloud-state').textContent = 'Sending link…';
-      const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: window.location.origin } });
-      if (error) { $('cloud-state').textContent = 'Not signed in'; message('Could not send link: ' + error.message, true); return; }
-      $('cloud-state').textContent = 'Not signed in';
-      message('Sign-in link sent to ' + email + '. Open the link in this browser to connect your account.');
-    });
-
-    $('cloud-signout').addEventListener('click', async () => {
-      const { error } = await db.auth.signOut();
-      if (error) { message('Could not sign out: ' + error.message, true); return; }
-      await setSession(null);
-    });
-
-    $('cloud-submit').addEventListener('click', async () => {
-      if (!user) return;
-      const saved = readSaved();
-      const active = saved.active && TITLES[saved.active] ? saved.active : PROBLEMS[0].id;
-      const result = currentPass(saved, active);
-      if (!result) { message(`Run checks successfully on the current ${TITLES[active]} code before submitting it.`, true); return; }
-      $('cloud-submit').disabled = true;
-      const { error } = await db.from('embedded_c_trainer_submissions').insert({
-        user_id: user.id, exercise_id: active, source_code: saved.code[active], passed: true,
-        check_summary: `All ${TITLES[active]} checks passed (checker version ${CHECKER_VERSION}).`,
+    async function backup() {
+      if (busy || !navigator.onLine) { if (!navigator.onLine) state('Offline'); return; }
+      const progressText = read(STORAGE_KEY);
+      if (!progressText) { showSaved(); return; }   // nothing practised yet
+      const theme = read(THEME_KEY) || 'system';
+      const hash = await sha256(code + '\n' + progressText + '\n' + theme);
+      let last = {};
+      try { last = JSON.parse(read(LAST_KEY) || '{}'); } catch (_) {}
+      if (last.hash === hash) { showSaved(); return; }
+      let progress;
+      try { progress = JSON.parse(progressText); } catch (_) { return; }
+      busy = true;
+      state('Saving…');
+      const exportedAt = new Date().toISOString();
+      const { error } = await db.rpc('trainer_backup_save', {
+        p_code: code, p_data: { app: BACKUP_APP, format: 1, exportedAt, progress, theme },
       });
-      $('cloud-submit').disabled = false;
-      if (error) { message('Code was not submitted: ' + error.message, true); return; }
-      message(`${TITLES[active]} code saved privately to your account.`);
+      busy = false;
+      if (error) { state('Not saved'); message('Cloud backup failed: ' + error.message, true); return; }
+      lastAt = exportedAt;
+      write(LAST_KEY, JSON.stringify({ hash, at: exportedAt }));
+      if ($('cloud-message').classList.contains('error')) message('');
+      showSaved();
+    }
+
+    $('cloud-restore-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const wanted = normalise($('cloud-restore-code').value);
+      if (wanted.length !== 29) { message('A backup code has 24 letters and digits, like ABCD-EFGH-JKLM-NPQR-STUV-WXYZ.', true); return; }
+      if (wanted === code) { message('That is this browser\'s own code; its progress is already backed up there.'); return; }
+      message('Looking up the backup…');
+      const { data, error } = await db.rpc('trainer_backup_load', { p_code: wanted });
+      if (error) { message('Could not load the backup: ' + error.message, true); return; }
+      const row = Array.isArray(data) ? data[0] : data;
+      const backup = row?.data;
+      if (!backup || backup.app !== BACKUP_APP || typeof backup.progress !== 'object' || !backup.progress) {
+        message('No backup was found for that code. Check it and try again.', true);
+        return;
+      }
+      const when = new Date(row.updated_at || backup.exportedAt).toLocaleString();
+      if (!confirm(`Replace the progress in this browser with the backup saved ${when}? What is here now will be lost; use Export progress first if you want to keep it.`)) { message(''); return; }
+      const ok = write(STORAGE_KEY, JSON.stringify(backup.progress))
+        && (!['system', 'light', 'dark'].includes(backup.theme) || write(THEME_KEY, backup.theme))
+        && write(CODE_KEY, wanted);
+      if (!ok) { message('This browser would not save the backup. Check that site storage is allowed.', true); return; }
+      /* The restored copy is already in the cloud; don't upload it straight back. */
+      const theme = read(THEME_KEY) || 'system';
+      write(LAST_KEY, JSON.stringify({ hash: await sha256(wanted + '\n' + read(STORAGE_KEY) + '\n' + theme), at: row.updated_at || backup.exportedAt }));
+      location.reload();
     });
 
-    db.auth.getSession().then(({ data, error }) => {
-      if (error) message('Could not restore sign-in: ' + error.message, true);
-      setSession(data?.session || null);
-    });
-    db.auth.onAuthStateChange((_event, session) => { queueMicrotask(() => setSession(session)); });
+    showSaved();
+    backup();
+    setInterval(backup, CHECK_EVERY_MS);
+    setInterval(() => { if (!busy && navigator.onLine) showSaved(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') backup(); });
+    window.addEventListener('online', backup);
+    window.addEventListener('offline', () => state('Offline'));
   }
 }
