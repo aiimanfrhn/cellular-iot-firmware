@@ -273,4 +273,31 @@ export const NOTES = [
       { title: 'Explaining to non-specialists', body: 'Impact first, then the options and your recommendation, without jargon.' },
     ],
   },
+
+  /* ================================================== Storage firmware */
+  {
+    id: 'storage', title: 'Storage firmware', summary: 'NAND, FTL, SATA/AHCI, SAS/SCSI, PCIe, NVMe',
+    topics: ['nand', 'storage_if'], days: [],
+    remember: [
+      'NAND: read and program by <b>page</b>, erase by <b>block</b>. Erased = all 1s (0xFF). No overwrite in place.',
+      'Factory bad blocks: non-0xFF marker in the spare area of the first page. Scan before the first erase.',
+      'Error sources: wear, retention, read disturb, program disturb. Fixes: ECC (BCH, LDPC), read retry, scrub, retire.',
+      'Write amplification = NAND writes ÷ host writes. Lowered by over-provisioning, TRIM and hot/cold separation.',
+      'NAND commands: 00h/30h read, 80h/10h program, 60h/D0h erase, 70h status (bit 6 ready, bit 0 fail), 90h ID, FFh reset.',
+      'SATA FIS types: 0x27 H2D register, 0x34 D2H register, 0x46 data, 0x41 DMA setup, 0xA1 set device bits.',
+      'ATA: 0xEC IDENTIFY, 0x25/0x35 READ/WRITE DMA EXT, 0x60/0x61 FPDMA QUEUED (NCQ, 32 tags), 0xEA FLUSH CACHE EXT. Status: BSY 0x80, DRDY 0x40, DF 0x20, ERR 0x01.',
+      'AHCI: 32-slot command list per port, command table = command FIS + PRDT, issue by setting a bit in PxCI.',
+      'SCSI: big-endian CDBs. READ(10) 0x28 (LBA bytes 2–5, length 7–8), READ(16) 0x88. Errors = CHECK CONDITION + sense key + ASC/ASCQ.',
+      'PCIe config: 0x00 vendor, 0x02 device, 0x04 command, 0x06 status (bit 4 = cap list), 0x09–0x0B class, 0x10 BAR0, 0x34 cap pointer. NVMe class 0x010802.',
+      'BAR size = ~(readback &amp; ~flags) + 1. Cap IDs: 0x01 PM, 0x05 MSI, 0x10 PCIe, 0x11 MSI-X.',
+      'NVMe: 64-byte SQ entries, 16-byte CQ entries with a phase tag; doorbells in BAR0; Read 0x02, Write 0x01, Flush 0x00, Identify (admin) 0x06.',
+    ],
+    understand: [
+      { title: 'Why an FTL exists', body: 'Out-of-place writes plus a logical-to-physical map hide the no-overwrite rule; garbage collection reclaims invalid pages a block at a time; wear levelling spreads erases.' },
+      { title: 'How the FTL survives power loss', body: 'Each page\'s spare area records its logical address and a sequence number; a checkpoint of the map limits how much must be rescanned at boot.' },
+      { title: 'Link versus command set', body: 'SATA = link + ATA, SAS = link + SCSI, PCIe = link only, NVMe = queues and commands on PCIe.' },
+      { title: 'One NVMe read, end to end', body: 'SQ entry and doorbell, controller fetch, FTL lookup, NAND read and ECC, DMA to the host buffer, CQ entry with phase, MSI-X, CQ head doorbell.' },
+      { title: 'Why NVMe scales', body: 'Many deep queues, one per core with its own interrupt vector, so no shared lock and only one doorbell write per command.' },
+    ],
+  },
 ];

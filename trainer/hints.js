@@ -1883,4 +1883,550 @@ size_t rb_read(uart_rb_t *rb, uint8_t *dst, size_t max)
 }
 `,
   },
+  /* ======================================================= Storage and NAND */
+  nand_addr: {
+    hints: [
+      'A flat page index counts pages across the whole chip. Dividing by <code>pages_per_block</code> gives the block; the remainder is the page in that block.',
+      'The last valid index is <code>blocks * pages_per_block - 1</code>. Check the range before writing to <code>*block</code> or <code>*page</code>.',
+      'Each address cycle is one byte: <code>(uint8_t)(value &gt;&gt; shift)</code> with shifts 0 and 8 for the column, then 0, 8 and 16 for the row.',
+    ],
+    explain: 'Block and page come from one division and one remainder. The range check compares against the total page count first, so a bad index never writes through the output pointers. Address cycles go low byte first because that is the order the chip latches them; casting to <code>uint8_t</code> keeps exactly 8 bits, which also drops row bits above 23. With power-of-two geometry a driver would use shifts and masks instead, and the compiler does that for you when the values are constants.',
+    solution: C`
+#include <stdint.h>
+
+struct nand_geometry {
+    uint32_t page_size;
+    uint32_t pages_per_block;
+    uint32_t blocks;
+};
+
+int nand_split(const struct nand_geometry *g, uint32_t index, uint32_t *block, uint32_t *page)
+{
+    uint64_t total = (uint64_t)g->blocks * g->pages_per_block;
+    if (index >= total) return -1;
+    *block = index / g->pages_per_block;
+    *page = index % g->pages_per_block;
+    return 0;
+}
+
+uint32_t nand_row(const struct nand_geometry *g, uint32_t block, uint32_t page)
+{
+    return block * g->pages_per_block + page;
+}
+
+void nand_addr_cycles(uint16_t column, uint32_t row, uint8_t out[5])
+{
+    out[0] = (uint8_t)(column & 0xFFu);
+    out[1] = (uint8_t)(column >> 8);
+    out[2] = (uint8_t)(row & 0xFFu);
+    out[3] = (uint8_t)((row >> 8) & 0xFFu);
+    out[4] = (uint8_t)((row >> 16) & 0xFFu);
+}
+`,
+  },
+  bad_block: {
+    hints: [
+      'Clear the whole table first, then set one bit for each marker that is not 0xFF. Cap the block count at <code>BBT_MAX_BLOCKS</code>.',
+      'Bit <i>b</i> lives in <code>bad[b / 8]</code> under the mask <code>1u &lt;&lt; (b % 8)</code>. Any block at or past <code>t-&gt;blocks</code> counts as bad.',
+      'For the logical-to-physical map, walk the blocks in order, counting good ones, and return the block where the count reaches <code>logical</code>.',
+    ],
+    explain: 'One bit per block keeps the table tiny, which matters when it lives in a small RAM. Clearing the structure before filling it avoids trusting whatever was in memory. Treating out-of-range blocks as bad gives callers one safe answer instead of an array overrun. The skip-bad mapping is what simple bootloaders and raw partitions use; its weakness, raised in the follow-ups, is that a new bad block shifts every later logical block, so full drivers keep a remap table and reserved blocks instead.',
+    solution: C`
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#define BBT_MAX_BLOCKS 64u
+
+struct bbt {
+    uint32_t blocks;
+    uint8_t bad[BBT_MAX_BLOCKS / 8u];
+};
+
+void bbt_build(struct bbt *t, const uint8_t *marker, uint32_t blocks)
+{
+    memset(t, 0, sizeof *t);
+    t->blocks = blocks > BBT_MAX_BLOCKS ? BBT_MAX_BLOCKS : blocks;
+    for (uint32_t b = 0; b < t->blocks; b++)
+        if (marker[b] != 0xFFu) t->bad[b / 8u] |= (uint8_t)(1u << (b % 8u));
+}
+
+bool bbt_is_bad(const struct bbt *t, uint32_t block)
+{
+    if (block >= t->blocks) return true;
+    return (t->bad[block / 8u] >> (block % 8u)) & 1u;
+}
+
+void bbt_mark_bad(struct bbt *t, uint32_t block)
+{
+    if (block < t->blocks) t->bad[block / 8u] |= (uint8_t)(1u << (block % 8u));
+}
+
+uint32_t bbt_good_count(const struct bbt *t)
+{
+    uint32_t n = 0;
+    for (uint32_t b = 0; b < t->blocks; b++) if (!bbt_is_bad(t, b)) n++;
+    return n;
+}
+
+int32_t bbt_logical_to_physical(const struct bbt *t, uint32_t logical)
+{
+    uint32_t seen = 0;
+    for (uint32_t b = 0; b < t->blocks; b++) {
+        if (bbt_is_bad(t, b)) continue;
+        if (seen == logical) return (int32_t)b;
+        seen++;
+    }
+    return -1;
+}
+`,
+  },
+  ecc_hamming: {
+    hints: [
+      'Place the data bits first, then compute each parity bit <i>p</i> (1, 2, 4, 8) as the XOR of every set position <i>n</i> in 3…12 with <code>n &amp; p</code> nonzero. Finally set bit 0 so the XOR of all 13 bits is 0.',
+      'Decoding: the syndrome is the XOR of the position numbers of every set bit in 1…12. A correct word gives syndrome 0. Separately compute the overall parity of all 13 bits.',
+      'Overall parity 0 and syndrome 0: OK. Overall parity 1: one bit flipped, at position <i>syndrome</i> (0 means bit 0 itself); fix it unless the syndrome is over 12. Overall parity 0 but syndrome nonzero: two bits flipped, uncorrectable.',
+    ],
+    explain: 'The positions of the parity bits are powers of two, so each data position is covered by exactly the parity bits that make up its binary number. That is why the syndrome, the XOR of the positions of all set bits, spells out the position of a single flipped bit. The extra overall parity bit separates one flip (parity wrong) from two (parity right, syndrome nonzero), which a plain Hamming code would silently "correct" into a third wrong bit. BCH and LDPC codes in NAND controllers generalise the same idea to many errors per sector.',
+    solution: C`
+#include <stdint.h>
+
+enum { ECC_UNCORRECTABLE = -1, ECC_OK = 0, ECC_CORRECTED = 1 };
+
+static const uint8_t DATA_POS[8] = { 3, 5, 6, 7, 9, 10, 11, 12 };
+
+static unsigned parity13(uint16_t code)
+{
+    unsigned x = 0;
+    for (unsigned n = 0; n < 13u; n++) x ^= (code >> n) & 1u;
+    return x;
+}
+
+static unsigned syndrome(uint16_t code)
+{
+    unsigned s = 0;
+    for (unsigned n = 1; n < 13u; n++) if ((code >> n) & 1u) s ^= n;
+    return s;
+}
+
+uint16_t ecc_encode(uint8_t data)
+{
+    uint16_t code = 0;
+    for (unsigned i = 0; i < 8u; i++)
+        if ((data >> i) & 1u) code |= (uint16_t)(1u << DATA_POS[i]);
+    unsigned s = syndrome(code);              /* with parity bits still 0 */
+    for (unsigned p = 1; p <= 8u; p <<= 1)
+        if (s & p) code |= (uint16_t)(1u << p);
+    if (parity13(code)) code |= 1u;
+    return code;
+}
+
+int ecc_decode(uint16_t code, uint8_t *data)
+{
+    code &= 0x1FFFu;
+    unsigned s = syndrome(code), overall = parity13(code);
+    int result = ECC_OK;
+    if (overall) {
+        if (s > 12u) return ECC_UNCORRECTABLE;
+        code ^= (uint16_t)(1u << s);          /* s == 0 flips the overall bit */
+        result = ECC_CORRECTED;
+    } else if (s != 0u) {
+        return ECC_UNCORRECTABLE;
+    }
+    uint8_t out = 0;
+    for (unsigned i = 0; i < 8u; i++)
+        if ((code >> DATA_POS[i]) & 1u) out |= (uint8_t)(1u << i);
+    *data = out;
+    return result;
+}
+`,
+  },
+  wear_level: {
+    hints: [
+      'All four functions are a single loop over the blocks that skips bad ones. Track the best index seen so far, starting at -1.',
+      'Use a strict <code>&lt;</code> when comparing erase counts so ties keep the lower index found first.',
+      'For the static check, find the minimum and maximum count over good blocks and compare <code>max - min &gt; threshold</code>. Both are unsigned and <code>max &gt;= min</code>, so the subtraction cannot wrap.',
+    ],
+    explain: 'Dynamic wear levelling only chooses among blocks that are already free, so a block holding data that never changes is never chosen and its erase count stays low while the rest of the chip wears. Static wear levelling spots that spread and moves the cold data into a worn block, freeing the barely used one. Every loop skips bad blocks, because their counts are meaningless and they must never be handed out.',
+    solution: C`
+#include <stdbool.h>
+#include <stdint.h>
+
+#define WL_BLOCKS 8
+
+struct wl {
+    uint32_t erase_count[WL_BLOCKS];
+    bool free[WL_BLOCKS];
+    bool bad[WL_BLOCKS];
+};
+
+int wl_alloc(struct wl *w)
+{
+    int best = -1;
+    for (int b = 0; b < WL_BLOCKS; b++) {
+        if (w->bad[b] || !w->free[b]) continue;
+        if (best < 0 || w->erase_count[b] < w->erase_count[best]) best = b;
+    }
+    if (best >= 0) w->free[best] = false;
+    return best;
+}
+
+void wl_release(struct wl *w, int block)
+{
+    if (block < 0 || block >= WL_BLOCKS || w->bad[block]) return;
+    w->erase_count[block]++;
+    w->free[block] = true;
+}
+
+bool wl_needs_static(const struct wl *w, uint32_t threshold)
+{
+    bool any = false;
+    uint32_t lo = 0, hi = 0;
+    for (int b = 0; b < WL_BLOCKS; b++) {
+        if (w->bad[b]) continue;
+        uint32_t c = w->erase_count[b];
+        if (!any || c < lo) lo = c;
+        if (!any || c > hi) hi = c;
+        any = true;
+    }
+    return any && hi - lo > threshold;
+}
+
+int wl_coldest_used(const struct wl *w)
+{
+    int best = -1;
+    for (int b = 0; b < WL_BLOCKS; b++) {
+        if (w->bad[b] || w->free[b]) continue;
+        if (best < 0 || w->erase_count[b] < w->erase_count[best]) best = b;
+    }
+    return best;
+}
+`,
+  },
+  ftl_map: {
+    hints: [
+      'Split the work into small helpers: <code>program(f, lpn, value)</code> writes the next page of the active block and updates both maps and the counters; <code>invalidate(f, ppn)</code> clears <code>p2l</code> and decrements the block\'s <code>valid</code>.',
+      'Before each host write, if the active block is full: count the free blocks (<code>next_page == 0</code>). With two or more, switch to the lowest one. With only one, run garbage collection, which makes that reserve block active.',
+      'GC: pick the victim among full, non-active blocks with the fewest valid pages. Switch <code>active</code> to the reserve block, then for each page of the victim whose <code>p2l</code> is mapped, invalidate it and program its data again. Then erase the victim. A victim always has at most 3 valid pages here, so the new active block keeps room for the host write.',
+    ],
+    explain: 'Out-of-place writing is what makes an FTL: the old copy is only marked invalid, and space comes back later, a block at a time, when garbage collection erases it. Keeping one free block in reserve guarantees GC always has somewhere to copy valid pages to; without it the FTL can deadlock with every block partly valid and nowhere to write. Greedy victim selection (fewest valid pages) copies the least data, so a hot page that is rewritten over and over leaves whole blocks of stale copies that GC erases for free. Every GC copy counts in <code>nand_writes</code>, and <code>nand_writes</code> divided by host writes is the write amplification. The 12 spare pages are the over-provisioning that keeps it low.',
+    solution: C`
+#include <stdint.h>
+#include <string.h>
+
+#define FTL_BLOCKS 8
+#define FTL_PAGES_PER_BLOCK 4
+#define FTL_PHYS_PAGES (FTL_BLOCKS * FTL_PAGES_PER_BLOCK)
+#define FTL_LOGICAL_PAGES 20
+#define FTL_UNMAPPED 0xFFFFu
+
+struct ftl {
+    uint16_t l2p[FTL_LOGICAL_PAGES];
+    uint16_t p2l[FTL_PHYS_PAGES];
+    uint32_t data[FTL_PHYS_PAGES];
+    uint8_t valid[FTL_BLOCKS];
+    uint8_t next_page[FTL_BLOCKS];
+    uint32_t erase_count[FTL_BLOCKS];
+    int active;
+    uint32_t nand_writes;
+};
+
+void ftl_init(struct ftl *f)
+{
+    memset(f, 0, sizeof *f);
+    for (int i = 0; i < FTL_LOGICAL_PAGES; i++) f->l2p[i] = FTL_UNMAPPED;
+    for (int i = 0; i < FTL_PHYS_PAGES; i++) f->p2l[i] = FTL_UNMAPPED;
+    f->active = 0;
+}
+
+static void invalidate(struct ftl *f, uint16_t ppn)
+{
+    f->p2l[ppn] = FTL_UNMAPPED;
+    f->valid[ppn / FTL_PAGES_PER_BLOCK]--;
+}
+
+/* Program the next page of the active block; the caller made sure it has room. */
+static void program(struct ftl *f, uint16_t lpn, uint32_t value)
+{
+    int b = f->active;
+    uint16_t ppn = (uint16_t)(b * FTL_PAGES_PER_BLOCK + f->next_page[b]);
+    f->next_page[b]++;
+    f->data[ppn] = value;
+    f->p2l[ppn] = lpn;
+    f->l2p[lpn] = ppn;
+    f->valid[b]++;
+    f->nand_writes++;
+}
+
+static int lowest_free(const struct ftl *f, int *count)
+{
+    int first = -1;
+    *count = 0;
+    for (int b = 0; b < FTL_BLOCKS; b++) {
+        if (b == f->active || f->next_page[b] != 0) continue;
+        if (first < 0) first = b;
+        (*count)++;
+    }
+    return first;
+}
+
+static void garbage_collect(struct ftl *f, int reserve)
+{
+    int victim = -1;
+    for (int b = 0; b < FTL_BLOCKS; b++) {
+        if (b == f->active || f->next_page[b] != FTL_PAGES_PER_BLOCK) continue;
+        if (victim < 0 || f->valid[b] < f->valid[victim]) victim = b;
+    }
+    f->active = reserve;
+    if (victim < 0) return;
+    for (int i = 0; i < FTL_PAGES_PER_BLOCK; i++) {
+        uint16_t ppn = (uint16_t)(victim * FTL_PAGES_PER_BLOCK + i);
+        uint16_t lpn = f->p2l[ppn];
+        if (lpn == FTL_UNMAPPED) continue;
+        invalidate(f, ppn);
+        program(f, lpn, f->data[ppn]);
+    }
+    f->next_page[victim] = 0;
+    f->valid[victim] = 0;
+    f->erase_count[victim]++;
+}
+
+static void make_room(struct ftl *f)
+{
+    while (f->next_page[f->active] == FTL_PAGES_PER_BLOCK) {
+        int count;
+        int b = lowest_free(f, &count);
+        if (b < 0) return;                   /* cannot happen with a reserve kept */
+        if (count >= 2) f->active = b;
+        else garbage_collect(f, b);
+    }
+}
+
+int ftl_write(struct ftl *f, uint16_t lpn, uint32_t value)
+{
+    if (lpn >= FTL_LOGICAL_PAGES) return -1;
+    make_room(f);
+    if (f->next_page[f->active] == FTL_PAGES_PER_BLOCK) return -1;
+    uint16_t old = f->l2p[lpn];
+    if (old != FTL_UNMAPPED) invalidate(f, old);
+    program(f, lpn, value);
+    return 0;
+}
+
+int ftl_read(const struct ftl *f, uint16_t lpn, uint32_t *value)
+{
+    if (lpn >= FTL_LOGICAL_PAGES || f->l2p[lpn] == FTL_UNMAPPED) return -1;
+    *value = f->data[f->l2p[lpn]];
+    return 0;
+}
+
+void ftl_trim(struct ftl *f, uint16_t lpn)
+{
+    if (lpn >= FTL_LOGICAL_PAGES || f->l2p[lpn] == FTL_UNMAPPED) return;
+    invalidate(f, f->l2p[lpn]);
+    f->l2p[lpn] = FTL_UNMAPPED;
+}
+`,
+  },
+  sata_fis: {
+    hints: [
+      'Validate first and return before touching the buffer: <code>count</code> in 1…65536, <code>lba &lt; 1ull &lt;&lt; 48</code>, and <code>lba + count &lt;= 1ull &lt;&lt; 48</code> (no wrap is possible in 64 bits here).',
+      'Clear all 20 bytes, then fill the fixed ones: 0x27, 0x80, the command and 0x40. The LBA bytes are not contiguous: 7:0, 15:8, 23:16 go in bytes 4–6, then 31:24, 39:32, 47:40 in bytes 8–10.',
+      'Send <code>count &amp; 0xFFFF</code> in bytes 12 and 13, so 65536 becomes 0. For the D2H FIS, test BSY before ERR and DF: while BSY is set the other status bits are not valid.',
+    ],
+    explain: 'The odd split of the LBA bytes comes from history: 48-bit LBA added a second set of "previous" registers next to the original 28-bit ones, and the FIS keeps that register layout. A count field of 0 meaning 65536 is the same trick as 28-bit commands using 0 for 256, so the driver must translate it explicitly. When decoding status, BSY wins: the rest of the status register is only meaningful once the device has cleared it.',
+    solution: C`
+#include <stdint.h>
+#include <string.h>
+
+#define ATA_READ_DMA_EXT  0x25u
+#define ATA_WRITE_DMA_EXT 0x35u
+
+int fis_rw_ext(uint8_t fis[20], uint8_t command, uint64_t lba, uint32_t count)
+{
+    const uint64_t limit = 1ull << 48;
+    if (count == 0u || count > 65536u || lba >= limit || lba + count > limit) return -1;
+    memset(fis, 0, 20);
+    fis[0] = 0x27;
+    fis[1] = 0x80;
+    fis[2] = command;
+    fis[4] = (uint8_t)lba;
+    fis[5] = (uint8_t)(lba >> 8);
+    fis[6] = (uint8_t)(lba >> 16);
+    fis[7] = 0x40;
+    fis[8] = (uint8_t)(lba >> 24);
+    fis[9] = (uint8_t)(lba >> 32);
+    fis[10] = (uint8_t)(lba >> 40);
+    fis[12] = (uint8_t)(count & 0xFFu);
+    fis[13] = (uint8_t)((count >> 8) & 0xFFu);
+    return 0;
+}
+
+int fis_d2h_result(const uint8_t fis[20], uint8_t *error)
+{
+    if (fis[0] != 0x34) return -1;
+    uint8_t status = fis[2];
+    if (status & 0x80u) return 1;
+    if (status & (0x01u | 0x20u)) {
+        *error = fis[3];
+        return 2;
+    }
+    return 0;
+}
+`,
+  },
+  pcie_cfg: {
+    hints: [
+      'Build the little-endian reads from bytes: <code>cfg[off] | cfg[off + 1] &lt;&lt; 8</code>, and cast each byte to <code>uint32_t</code> before shifting by 24.',
+      'Capability walk: check status bit 4, then <code>ptr = cfg[0x34] &amp; 0xFC</code>. Loop while <code>ptr != 0</code>, stopping if <code>ptr &lt; 0x40</code> or after 48 steps; return <code>ptr</code> when <code>cfg[ptr] == cap_id</code>, else <code>ptr = cfg[ptr + 1] &amp; 0xFC</code>.',
+      'BAR size: <code>mask = readback &amp; (readback &amp; 1u ? ~0x3u : ~0xFu)</code>, then <code>~mask + 1u</code>. For 64 bits, join the halves into a <code>uint64_t</code> first and mask only the low 4 bits.',
+    ],
+    explain: 'A BAR\'s low address bits are hard-wired to zero, so after writing all ones the device reads back ones only in the address bits it decodes; inverting that and adding one gives the size, which is always a power of two. The low 4 bits (2 for I/O) are type flags, not address, so they must be masked first. The capability walk is a linked list living in device-controlled memory, so it is untrusted input: masking reserved bits, rejecting pointers into the 64-byte header and capping the number of steps keeps a broken or malicious device from hanging enumeration.',
+    solution: C`
+#include <stdbool.h>
+#include <stdint.h>
+
+uint16_t cfg_read16(const uint8_t *cfg, unsigned off)
+{
+    return (uint16_t)(cfg[off] | (unsigned)cfg[off + 1u] << 8);
+}
+
+uint32_t cfg_read32(const uint8_t *cfg, unsigned off)
+{
+    return (uint32_t)cfg[off] | (uint32_t)cfg[off + 1u] << 8 | (uint32_t)cfg[off + 2u] << 16 | (uint32_t)cfg[off + 3u] << 24;
+}
+
+bool pcie_is_nvme(const uint8_t cfg[256])
+{
+    return cfg[0x0B] == 0x01 && cfg[0x0A] == 0x08 && cfg[0x09] == 0x02;
+}
+
+unsigned pcie_find_cap(const uint8_t cfg[256], uint8_t cap_id)
+{
+    if (!(cfg_read16(cfg, 0x06) & 0x10u)) return 0u;
+    unsigned ptr = cfg[0x34] & 0xFCu;
+    for (unsigned steps = 0; ptr != 0u && steps < 48u; steps++) {
+        if (ptr < 0x40u) return 0u;
+        if (cfg[ptr] == cap_id) return ptr;
+        ptr = cfg[ptr + 1u] & 0xFCu;
+    }
+    return 0u;
+}
+
+uint32_t pcie_bar_size(uint32_t readback)
+{
+    uint32_t mask = readback & ((readback & 1u) ? ~0x3u : ~0xFu);
+    if (mask == 0u) return 0u;
+    return ~mask + 1u;
+}
+
+uint64_t pcie_bar64_size(uint32_t lo, uint32_t hi)
+{
+    uint64_t mask = ((uint64_t)hi << 32 | lo) & ~0xFull;
+    if (mask == 0u) return 0u;
+    return ~mask + 1u;
+}
+`,
+  },
+  nvme_queue: {
+    hints: [
+      '<code>memset</code> the queue, then set <code>phase = 1</code>. Submit: compute <code>next = (sq_tail + 1) % NVMEQ_DEPTH</code>; if it equals <code>sq_head</code> the queue is full.',
+      'Reap: compare <code>cq[cq_head].status &amp; 1u</code> with <code>phase</code>. An old entry from the previous lap still carries the old phase, so it is ignored without the host ever clearing it.',
+      'After copying the entry, take <code>sq_head</code> from it, advance <code>cq_head</code>, and when it wraps to 0 flip <code>phase ^= 1</code>. Write the new head to <code>cq_doorbell</code> last.',
+    ],
+    explain: 'Both rings leave one slot empty so that head equal to tail can only mean empty. The host never writes to the completion queue: the phase tag tells new entries from old ones, because the controller writes the opposite phase on every lap. The host learns how far the controller has read the submission queue only from the <code>sq_head</code> in each completion, which is why a full SQ frees up only after a reap. On real hardware the doorbell is a <code>volatile</code> MMIO write, and the command must be fully in memory before it, so drivers put a write barrier (<code>wmb()</code> in Linux) between filling the entry and ringing the doorbell.',
+    solution: C`
+#include <stdint.h>
+#include <string.h>
+
+#define NVMEQ_DEPTH 4
+
+struct nvme_sqe {
+    uint8_t opcode;
+    uint16_t cid;
+    uint32_t nsid;
+    uint64_t slba;
+    uint16_t nlb;
+};
+
+struct nvme_cqe {
+    uint32_t result;
+    uint16_t sq_head;
+    uint16_t sq_id;
+    uint16_t cid;
+    uint16_t status;
+};
+
+struct nvme_queue {
+    struct nvme_sqe sq[NVMEQ_DEPTH];
+    uint16_t sq_tail;
+    uint16_t sq_head;
+    struct nvme_cqe cq[NVMEQ_DEPTH];
+    uint16_t cq_head;
+    uint8_t phase;
+    uint32_t sq_doorbell;
+    uint32_t cq_doorbell;
+};
+
+void nvmeq_init(struct nvme_queue *q)
+{
+    memset(q, 0, sizeof *q);
+    q->phase = 1;
+}
+
+int nvmeq_submit(struct nvme_queue *q, const struct nvme_sqe *cmd)
+{
+    uint16_t next = (uint16_t)((q->sq_tail + 1u) % NVMEQ_DEPTH);
+    if (next == q->sq_head) return -1;
+    q->sq[q->sq_tail] = *cmd;
+    q->sq_tail = next;
+    q->sq_doorbell = q->sq_tail;         /* real code: wmb(), then writel() */
+    return 0;
+}
+
+int nvmeq_reap(struct nvme_queue *q, struct nvme_cqe *out)
+{
+    const struct nvme_cqe *e = &q->cq[q->cq_head];
+    if ((e->status & 1u) != q->phase) return 0;
+    *out = *e;
+    q->sq_head = e->sq_head;
+    q->cq_head = (uint16_t)((q->cq_head + 1u) % NVMEQ_DEPTH);
+    if (q->cq_head == 0) q->phase ^= 1u;
+    q->cq_doorbell = q->cq_head;
+    return 1;
+}
+`,
+  },
+  bug_scsi_read10: {
+    hints: [
+      'Try the checks with an LBA whose top byte is 0x80 or more, a range near 0xFFFFFFFF, and an LBA past 8 million. Each one breaks a different function.',
+      '<code>cdb[2]</code> is promoted to a signed <code>int</code> before the shift, so <code>cdb[2] &lt;&lt; 24</code> overflows when the byte is 0x80 or more. In <code>range_ok</code>, <code>lba + count</code> is computed in 32 bits and can wrap.',
+      'Cast to <code>uint32_t</code> before shifting; compare <code>count &lt;= capacity &amp;&amp; lba &lt;= capacity - count</code> instead of adding; and widen before multiplying: <code>(uint64_t)lba * BLOCK_SIZE</code>.',
+    ],
+    explain: 'Bug 1 is integer promotion: a <code>uint8_t</code> becomes a signed <code>int</code>, and shifting 0x80 into bit 31 is signed overflow, undefined behaviour that the sanitizer catches. Bug 2 is wraparound: near the top of the 32-bit range <code>lba + count</code> wraps to a small number and passes the check, which on a real target reads or writes outside the disk. Rearranging the comparison so nothing can overflow is the standard fix. Bug 3 is the classic 4 GB bug: <code>lba * 512</code> is computed in 32 bits and only then widened, so every offset past 4 GB is wrong. The widening has to happen on an operand, before the multiply.',
+    solution: C`
+#include <stdbool.h>
+#include <stdint.h>
+
+#define BLOCK_SIZE 512u
+
+int parse_read10(const uint8_t cdb[10], uint32_t *lba, uint16_t *blocks)
+{
+    if (cdb[0] != 0x28) return -1;
+    *lba = (uint32_t)cdb[2] << 24 | (uint32_t)cdb[3] << 16 | (uint32_t)cdb[4] << 8 | cdb[5];
+    *blocks = (uint16_t)(cdb[7] << 8 | cdb[8]);
+    return 0;
+}
+
+bool range_ok(uint32_t lba, uint32_t count, uint32_t capacity)
+{
+    return count <= capacity && lba <= capacity - count;
+}
+
+uint64_t lba_to_offset(uint32_t lba)
+{
+    return (uint64_t)lba * BLOCK_SIZE;
+}
+`,
+  },
 };

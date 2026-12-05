@@ -601,4 +601,64 @@ export const INTERVIEW = [
     avoid: ['Asking about pay, leave or working from home in the first interview, unless they raise it.', 'Questions the website already answers.'],
     followups: [],
   },
+
+  /* ---------------------------------------------- storage firmware roles */
+  {
+    id: 'story-storage', round: 'story', seconds: 90,
+    prompt: 'Your background is cellular modems and automotive ECUs. Why apply for a storage firmware role?',
+    why: 'Whether the move is deliberate, and whether you see how your experience transfers. They are also checking you will not leave as soon as a modem role turns up.',
+    outline: [
+      'The common ground: embedded C close to the hardware, drivers, protocol stacks, bring-up and debugging on real products, which is what storage firmware is too.',
+      'The overlap in detail: flash and boot partitions, firmware updates that must survive power loss (A/B updates), protocol work with strict specifications and certification, and hardware interfaces such as [PCIe or USB on the modules you worked with, if true].',
+      'The pull: storage is [a deeper, longer-lived product area / closer to the silicon / a field where you want to specialise], and Singapore has strong storage and semiconductor teams.',
+      'Evidence that you are serious: you have been studying NAND, FTLs and NVMe, and you built small versions of a bad block table, an FTL with garbage collection and an NVMe queue pair in your practice repository.',
+    ],
+    avoid: [
+      'Making it sound as if any job would do.',
+      'Claiming storage experience you do not have. Name the gap and show how you are closing it.',
+    ],
+    followups: ['What part of storage firmware interests you most?', 'What do you expect to find hardest?'],
+  },
+  {
+    id: 'tech-storage-ramp', round: 'technical', seconds: 120,
+    prompt: 'You have not worked with SATA, SAS or NAND directly. How would you become productive on our firmware in your first three months?',
+    why: 'Self-awareness about the gap, and a concrete learning method. They want someone who ramps on a large codebase and dense specifications without hand-holding.',
+    outline: [
+      'Be direct: "Right, I have not shipped storage firmware, but I have ramped on new platforms before." Give an example: [moving between Qualcomm, ASR and UNISOC platforms, or from automotive BSW to modem firmware].',
+      'Month 1: build and flash the firmware, trace one command end to end (host command, front end, FTL, NAND driver) with a debugger and logs, and read the relevant spec sections alongside the code.',
+      'Month 2: take small bugs in one area, write or extend tests, and learn the team\'s debug tools and analysers (protocol analysers, NAND logs).',
+      'Month 3: own a feature or a class of bugs, and write up what you learned for the next new hire.',
+      'What transfers on day one: reading specifications precisely, debugging with logs and traces, and certification-style test discipline.',
+    ],
+    avoid: ['Pretending to know the specs in detail.', 'A vague answer such as "I learn fast" without a method.'],
+    followups: ['Which part of the stack would you want to start in, and why?', 'How do you learn a large unfamiliar codebase?'],
+  },
+  {
+    id: 'tech-nvme-read', round: 'technical', seconds: 120,
+    prompt: 'Walk me through what happens when the host reads one 4 KB block from an NVMe SSD.',
+    why: 'Whether you can hold the whole path in your head: host driver, PCIe, controller firmware, FTL and NAND. Depth matters less than a correct, ordered picture.',
+    outline: [
+      'Host: the driver builds a 64-byte Read command in the submission queue (namespace, LBA, length, PRP to the buffer) and writes the new tail to the SQ doorbell in BAR0.',
+      'Controller front end: fetches the entry by DMA, parses it, and hands it to the FTL.',
+      'FTL: looks up the logical block in the logical-to-physical map to find die, block and page.',
+      'Back end: issues the NAND read, transfers the page, runs ECC (LDPC), and uses read retry if decoding fails.',
+      'Completion: DMAs the data to the host buffer, writes a 16-byte completion entry with the current phase tag, raises MSI-X; the driver reaps it and writes the CQ head doorbell.',
+    ],
+    avoid: ['Skipping the FTL lookup, which is the storage-specific part.', 'Mixing up AHCI and NVMe structures.'],
+    followups: ['What changes for a write? (Write cache, out-of-place program, power-loss protection.)', 'What happens if ECC fails even after read retry?', 'How does the phase tag work?'],
+  },
+  {
+    id: 'tech-ftl', round: 'technical', seconds: 120,
+    prompt: 'Explain what a flash translation layer does, and what write amplification is.',
+    why: 'The core storage concept. They check you understand why it exists, not only the words.',
+    outline: [
+      'Start from NAND: program by page, erase by block, no overwrite in place, limited erase cycles, bad blocks.',
+      'The FTL maps logical blocks to physical pages, writes every update out of place and marks the old copy invalid.',
+      'Garbage collection picks a victim (greedy: fewest valid pages), copies its valid pages and erases it. Wear levelling spreads erases; bad block management retires failing blocks.',
+      'Write amplification = NAND writes ÷ host writes, mostly from GC copies. Over-provisioning, TRIM and hot/cold separation lower it.',
+      'Make it concrete: in your practice repository you built a page-mapped FTL with greedy GC and measured that hammering one page kept write amplification close to 1.',
+    ],
+    avoid: ['Describing wear levelling as the whole FTL.', 'Forgetting power-loss recovery if they ask how the map survives a reboot.'],
+    followups: ['How is the map rebuilt after a sudden power loss?', 'Page mapping versus block mapping: what is the RAM cost?', 'Why does a full drive get slower?'],
+  },
 ];

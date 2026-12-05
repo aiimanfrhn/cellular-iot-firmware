@@ -622,4 +622,117 @@ MAX(i++, j)            // i++ may run twice</code></pre>
       'Mention that -Wall -Wextra -Werror would have flagged most of these snippets.',
     ],
   },
+  /* ===================================================== NAND flash and FTL */
+  nand: {
+    intro: 'Storage firmware roles (SSD, eMMC, UFS, flash controllers) expect you to explain how NAND behaves and what the firmware does about it. Almost every question comes back to three facts: you program pages, you erase whole blocks, and cells wear out and leak. The flash translation layer exists to hide all three from the host.',
+    sections: [
+      {
+        title: 'How NAND is organised',
+        body: `<ul>
+<li>A <b>page</b> (4–16 KB today, plus a spare or OOB area for ECC and metadata) is the unit of read and program. A <b>block</b> (hundreds of pages) is the unit of erase. A die has thousands of blocks, often split into planes that work in parallel.</li>
+<li>Erasing sets every bit of a block to 1 (reads as 0xFF). Programming can only turn 1s into 0s, so <b>a page cannot be overwritten in place</b>: it must wait for its block to be erased.</li>
+<li>On MLC, TLC and QLC NAND, the pages of a block must be programmed <b>in order</b>, and partial-page programming is limited or not allowed.</li>
+<li>Bits per cell trade density for endurance: SLC (1 bit) lasts around 100,000 program/erase cycles, MLC (2) several thousand, TLC (3) and QLC (4) roughly a few thousand down to around a thousand. Treat these as orders of magnitude; the data sheet gives the real figure.</li>
+</ul>
+<p>Basic command set (ONFI and Toggle use the same idea): <code>00h … 30h</code> read page, <code>80h … 10h</code> program page, <code>60h … D0h</code> erase block, <code>70h</code> read status (bit 6 ready, bit 0 fail), <code>90h</code> read ID, <code>FFh</code> reset. Each command is followed by address cycles: two column bytes, then the row bytes.</p>`,
+      },
+      {
+        title: 'Why bits go wrong, and what firmware does',
+        body: `<ul>
+<li><b>Wear</b>: each program/erase cycle damages the cell oxide, so errors rise with the erase count.</li>
+<li><b>Retention</b>: charge leaks over time, faster when hot. Data that is never rewritten slowly decays.</li>
+<li><b>Read disturb</b>: reading one page stresses the other pages of the block. Millions of reads can flip bits in pages never written.</li>
+<li><b>Program disturb</b>: programming one page disturbs its neighbours.</li>
+</ul>
+<p>Responses, from cheapest to most drastic: <b>ECC</b> on every read (BCH in older and smaller parts, LDPC in modern SSDs), <b>read retry</b> with shifted read voltages when ECC fails, <b>scrubbing</b> (rewriting a block whose error count is rising), and <b>retiring</b> the block to the bad block table.</p>`,
+      },
+      {
+        title: 'Bad blocks',
+        body: `<p>NAND is shipped with some bad blocks. The factory marks them with a non-0xFF byte in the spare area of the first page (the exact page and byte are in the data sheet). <b>Scan the markers before the first erase</b>, because erasing a bad block can wipe its marker for ever. Build a bad block table, keep a copy in flash (often two, with a version number and CRC), and add blocks that fail an erase or program at run time. The program or erase status bit tells you it failed.</p>`,
+      },
+      {
+        title: 'The flash translation layer',
+        body: `<p>The FTL makes NAND look like a disk whose sectors can be overwritten:</p>
+<ul>
+<li><b>Mapping</b>: a table from logical page (or sector) to physical page. Page-level mapping is flexible but needs a lot of RAM (about 1 MB of table per 1 GB of flash with 4 KB pages and 4-byte entries); block-level and hybrid mapping need less but write more.</li>
+<li><b>Out-of-place writes</b>: every write goes to a fresh page; the old copy is marked invalid.</li>
+<li><b>Garbage collection</b>: pick a victim block, copy its valid pages forward, erase it. <i>Greedy</i> picks the block with the fewest valid pages; <i>cost-benefit</i> also prefers blocks whose data is old (cold).</li>
+<li><b>Wear levelling</b>: <i>dynamic</i> chooses the least-worn free block for new writes; <i>static</i> also moves cold data out of barely worn blocks so they share the wear.</li>
+<li><b>Power-loss safety</b>: each page's spare area records which logical page it holds and a sequence number, so the map can be rebuilt; the FTL also writes checkpoints of the map to cut boot time.</li>
+</ul>`,
+      },
+      {
+        title: 'Write amplification, over-provisioning and TRIM',
+        body: `<p><b>Write amplification</b> = bytes written to NAND ÷ bytes written by the host. Garbage collection copies are the main cause, so it rises as the drive fills and when small random writes are spread across many blocks.</p>
+<ul>
+<li><b>Over-provisioning</b>: flash the host cannot see (for example 7% or 28%) gives GC more invalid pages to work with, so victims have fewer valid pages to copy.</li>
+<li><b>TRIM</b> (ATA), <b>UNMAP</b> (SCSI) and <b>Deallocate</b> (NVMe) tell the drive a logical range no longer holds data, so GC stops copying it.</li>
+<li>Separating hot and cold data into different blocks makes GC victims mostly invalid, which also lowers write amplification.</li>
+</ul>`,
+      },
+    ],
+    tips: [
+      'Lead with the asymmetry: "program by page, erase by block, no overwrite in place". Everything else follows from it.',
+      'Define write amplification as a ratio and name two things that lower it: over-provisioning and TRIM.',
+      'For bad blocks, say "scan the factory markers before the first erase" without being asked.',
+    ],
+  },
+
+  /* ================================================== Storage interfaces */
+  storage_if: {
+    intro: 'The host side of a storage device is a protocol stack. Interviewers want to know you can place SATA, SAS, PCIe and NVMe in that stack, read their key structures, and follow a single read from the host down to the media.',
+    sections: [
+      {
+        title: 'Where each one sits',
+        body: `<ul>
+<li><b>SATA</b>: serial ATA. A point-to-point link (1.5, 3, 6 Gb/s with 8b/10b encoding) carrying the <b>ATA</b> command set. On the host side, <b>AHCI</b> is the standard register interface to the SATA controller.</li>
+<li><b>SAS</b>: serial attached SCSI. Carries the <b>SCSI</b> command set over SSP; tunnels SATA drives over STP; manages expanders with SMP. Full duplex, dual-port drives for failover, expanders for many drives (enterprise storage).</li>
+<li><b>PCIe</b>: a general-purpose serial bus of lanes (x1, x2, x4, x16). Gen 3 runs at 8 GT/s with 128b/130b encoding, about 1 GB/s per lane; each later generation doubles that.</li>
+<li><b>NVMe</b>: a command set and queue interface designed for flash, running over PCIe (and over fabrics). It replaces AHCI for SSDs.</li>
+</ul>
+<p>One way to say it: SATA and SAS are both a link and a command set; PCIe is only the link, and NVMe is the command set on top.</p>`,
+      },
+      {
+        title: 'SATA and AHCI',
+        body: `<ul>
+<li>Link bring-up uses <b>OOB signalling</b> (COMRESET, COMINIT, COMWAKE), then speed negotiation.</li>
+<li>Everything travels as <b>FISes</b>: Register Host-to-Device (0x27) carries a command; Register Device-to-Host (0x34) returns status and error; Data (0x46), DMA Setup (0x41), PIO Setup (0x5F) and Set Device Bits (0xA1) do the rest.</li>
+<li>Key ATA commands: IDENTIFY DEVICE (0xEC), READ/WRITE DMA EXT (0x25/0x35, 48-bit LBA), READ/WRITE FPDMA QUEUED (0x60/0x61, NCQ), FLUSH CACHE EXT (0xEA), DATA SET MANAGEMENT (0x06, TRIM).</li>
+<li>Status register bits: BSY 0x80, DRDY 0x40, DF 0x20, DRQ 0x08, ERR 0x01.</li>
+<li><b>AHCI</b>: each port has a command list of 32 slots in memory. A slot's header points to a command table holding the command FIS and a <b>PRDT</b> (scatter-gather list of data buffers). Software sets the slot's bit in <b>PxCI</b> to issue it; the HBA clears it on completion. <b>NCQ</b> lets up to 32 commands be outstanding, tracked in <b>PxSACT</b>, so the drive can reorder them.</li>
+</ul>`,
+      },
+      {
+        title: 'SCSI and SAS',
+        body: `<p>A SCSI command is a <b>CDB</b>: an opcode, then fields in big-endian order. READ(10) is 0x28 with a 32-bit LBA in bytes 2–5 and a 16-bit transfer length in bytes 7–8; READ(16) (0x88) carries a 64-bit LBA. Other common ones: TEST UNIT READY (0x00), INQUIRY (0x12), READ CAPACITY(10) (0x25), WRITE(10) (0x2A).</p>
+<p>Errors come back as <b>sense data</b>: a sense key (for example ILLEGAL REQUEST, MEDIUM ERROR, UNIT ATTENTION) plus ASC and ASCQ codes that say exactly what went wrong. SAS devices are addressed by 64-bit SAS addresses (WWNs), and a SAS HBA can talk to SATA drives through STP.</p>`,
+      },
+      {
+        title: 'PCIe essentials',
+        body: `<ul>
+<li><b>Three layers</b>: transaction (TLPs: memory read/write, config read/write, completions, messages), data link (sequence numbers, LCRC, ACK/NAK replay, flow-control credits) and physical (encoding, lane bonding, and the LTSSM state machine that trains the link).</li>
+<li><b>Posted</b> requests (memory writes, messages) get no completion; <b>non-posted</b> ones (memory reads, config accesses) do. That is why a write followed by a read of the same device is the usual way to flush posted writes.</li>
+<li><b>Configuration space</b>: 256 bytes per function (4 KB with extended space through ECAM). It holds vendor and device IDs, class code, the command register (memory space enable, bus master enable), BARs and the capability list (PM, MSI, MSI-X, PCI Express; extended capabilities such as AER from 0x100).</li>
+<li><b>BAR sizing</b>: write all ones, read back, mask the flag bits, invert and add one.</li>
+<li>Interrupts are <b>MSI or MSI-X</b>: the device writes a message to a special address, and MSI-X gives each queue its own vector.</li>
+</ul>`,
+      },
+      {
+        title: 'NVMe and following one read',
+        body: `<p>NVMe uses <b>submission and completion queue pairs</b> in host memory: an admin pair plus up to 65,535 I/O pairs, each up to 64K entries, usually one pair per CPU core so no lock is shared. A submission entry is 64 bytes (opcode, command ID, namespace ID, data pointers as PRPs or SGLs, LBA, block count); a completion entry is 16 bytes with a <b>phase tag</b> that flips each lap. Key commands: Identify (admin 0x06), Create I/O CQ/SQ (0x05/0x01), Read (0x02), Write (0x01), Flush (0x00), Dataset Management (0x09).</p>
+<p>One 4 KB read, end to end:</p>
+<ol>
+<li>The driver builds a Read entry in the SQ (PRP pointing at the buffer) and writes the new tail to the SQ doorbell (an MMIO write in BAR0).</li>
+<li>The controller fetches the entry by DMA, its firmware looks up the logical block in the FTL map, and the flash back end reads the NAND page and runs ECC.</li>
+<li>The controller DMAs the data into the host buffer, writes a completion entry with the current phase, and raises an MSI-X interrupt.</li>
+<li>The driver sees the new phase, completes the request, and writes the CQ head doorbell.</li>
+</ol>`,
+      },
+    ],
+    tips: [
+      'Draw the stack: SATA = link + ATA, SAS = link + SCSI, PCIe = link, NVMe = commands and queues over PCIe.',
+      'Walk through one NVMe read end to end in under a minute: SQ entry, doorbell, FTL lookup, NAND read and ECC, DMA, completion with phase, MSI-X, CQ doorbell.',
+      'Say why NVMe beats AHCI on SSDs: many deep queues, one per core, fewer register accesses per command.',
+    ],
+  },
 };

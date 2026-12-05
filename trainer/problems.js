@@ -23,7 +23,7 @@ export const CHECKER_VERSION = 3;
 
 export const TOPICS = [
   'Bits and registers', 'Memory and pointers', 'Lists and strings', 'Data and protocols',
-  'Math and signal processing', 'Networking', 'Platform and hardware', 'State machines', 'Find the bug',
+  'Math and signal processing', 'Networking', 'Platform and hardware', 'State machines', 'Storage and NAND', 'Find the bug',
 ];
 
 export const PROBLEMS = [
@@ -2682,6 +2682,913 @@ static int trainer_run(const int32_t *temps, const char *want) {
     ],
   },
 
+  /* ======================================================= Storage and NAND */
+  {
+    id: 'nand_addr', topic: 'Storage and NAND', title: 'NAND page addressing', summary: 'Block, page and address cycles',
+    difficulty: 'Easy', minutes: 12, filename: 'nand_addr.c',
+    description: 'A raw NAND chip is addressed by row (which page) and column (which byte in the page). Firmware turns a flat page number into a block and a page, then sends the address one byte at a time as "address cycles": two column bytes, then three row bytes. Write the three helpers a NAND driver needs first.',
+    requirements: '<ul><li><code>nand_split</code> turns a flat page index into <code>block</code> and <code>page</code> within the block. Return 0, or -1 (writing nothing) when the index is past the last page of the chip.</li><li><code>nand_row</code> returns the row address <code>block * pages_per_block + page</code>.</li><li><code>nand_addr_cycles</code> fills five bytes in the order the chip expects: column bits 7:0, column bits 15:8, row bits 7:0, row bits 15:8, row bits 23:16.</li><li>Use unsigned arithmetic only.</li></ul>',
+    followups: [
+      'Why can NAND be programmed a page at a time but only erased a whole block at a time? What value does an erased cell read as?',
+      'The column address runs past the page size. What lives in the extra bytes (the spare or OOB area)?',
+      'Why must the pages of a block usually be programmed in order on MLC and TLC NAND?',
+    ],
+    starter: C`
+#include <stdint.h>
+
+struct nand_geometry {
+    uint32_t page_size;        /* data bytes per page, e.g. 2048 */
+    uint32_t pages_per_block;  /* e.g. 64 */
+    uint32_t blocks;           /* e.g. 1024 */
+};
+
+/* Split a flat page index into block and page. Return 0, or -1 if out of range. */
+int nand_split(const struct nand_geometry *g, uint32_t index, uint32_t *block, uint32_t *page)
+{
+    /* TODO */
+    (void)g; (void)index; (void)block; (void)page;
+    return -1;
+}
+
+/* Row address of a page: block * pages_per_block + page. */
+uint32_t nand_row(const struct nand_geometry *g, uint32_t block, uint32_t page)
+{
+    /* TODO */
+    (void)g; (void)block; (void)page;
+    return 0u;
+}
+
+/* Two column cycles (low byte first), then three row cycles (low byte first). */
+void nand_addr_cycles(uint16_t column, uint32_t row, uint8_t out[5])
+{
+    /* TODO */
+    (void)column; (void)row; (void)out;
+}
+`,
+    prelude: C`
+static const struct nand_geometry trainer_g = { 2048u, 64u, 1024u };
+static bool trainer_split(uint32_t index, uint32_t eb, uint32_t ep)
+{
+    uint32_t b = 999u, p = 999u;
+    return nand_split(&trainer_g, index, &b, &p) == 0 && b == eb && p == ep;
+}
+static bool trainer_split_rejects(uint32_t index)
+{
+    uint32_t b = 7u, p = 9u;
+    return nand_split(&trainer_g, index, &b, &p) == -1 && b == 7u && p == 9u;
+}
+static bool trainer_cycles(uint16_t col, uint32_t row, uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint8_t e)
+{
+    uint8_t out[5] = { 0 };
+    nand_addr_cycles(col, row, out);
+    return out[0] == a && out[1] == b && out[2] == c && out[3] == d && out[4] == e;
+}
+`,
+    checks: [
+      ['page 0 is block 0, page 0', 'trainer_split(0u, 0u, 0u)'],
+      ['last page of block 0', 'trainer_split(63u, 0u, 63u)'],
+      ['first page of block 1', 'trainer_split(64u, 1u, 0u)'],
+      ['a page in the middle', 'trainer_split(1000u, 15u, 40u)'],
+      ['last page of the chip', 'trainer_split(65535u, 1023u, 63u)'],
+      ['one past the end is rejected and nothing is written', 'trainer_split_rejects(65536u)'],
+      ['a huge index is rejected', 'trainer_split_rejects(0xFFFFFFFFu)'],
+      ['row address of block 15, page 40', 'nand_row(&trainer_g, 15u, 40u) == 1000u'],
+      ['row address of the last page', 'nand_row(&trainer_g, 1023u, 63u) == 65535u'],
+      ['address cycles for column 0, row 0', 'trainer_cycles(0u, 0u, 0, 0, 0, 0, 0)'],
+      ['address cycles split column and row low byte first', 'trainer_cycles(0x0812u, 0x0A0B0Cu, 0x12, 0x08, 0x0C, 0x0B, 0x0A)'],
+      ['address cycles keep only 24 row bits', 'trainer_cycles(0xFFFFu, 0xFF123456u, 0xFF, 0xFF, 0x56, 0x34, 0x12)'],
+    ],
+  },
+  {
+    id: 'bad_block', topic: 'Storage and NAND', title: 'Bad block table', summary: 'Scan markers, skip bad blocks',
+    difficulty: 'Medium', minutes: 20, filename: 'bad_block.c',
+    description: 'NAND chips leave the factory with some bad blocks, marked by a non-0xFF byte in the spare area of the block\'s first page, and more blocks fail during the product\'s life. The driver scans the markers once, keeps one bit per block, and hands the layers above a range of good blocks with the bad ones skipped.',
+    requirements: '<ul><li><code>bbt_build</code> records block <i>b</i> as bad when <code>marker[b] != 0xFF</code>. At most <code>BBT_MAX_BLOCKS</code> blocks are tracked; extra blocks are ignored.</li><li><code>bbt_is_bad</code> returns true for a bad block, and also for a block number outside the table (it is not usable).</li><li><code>bbt_mark_bad</code> records a block that failed an erase or program at run time; out-of-range numbers are ignored.</li><li><code>bbt_good_count</code> counts the good blocks, and <code>bbt_logical_to_physical</code> returns the physical block of the <i>n</i>-th good block (0-based), or -1 when there is none.</li><li>Store one bit per block in <code>bad[]</code>: bit <code>b % 8</code> of byte <code>b / 8</code>.</li></ul>',
+    followups: [
+      'Why must you never erase a factory-marked bad block, even to test it?',
+      'Skipping bad blocks shifts every later logical block when a new one goes bad. How do real drivers avoid that (a remap table, reserved blocks)?',
+      'Where would you store the bad block table so it survives a power cycle, and how do you protect that copy?',
+    ],
+    starter: C`
+#include <stdbool.h>
+#include <stdint.h>
+
+#define BBT_MAX_BLOCKS 64u
+
+struct bbt {
+    uint32_t blocks;                    /* number of blocks tracked */
+    uint8_t bad[BBT_MAX_BLOCKS / 8u];   /* bit b % 8 of byte b / 8 set = bad */
+};
+
+/* marker[b] is the first spare byte of block b's first page; 0xFF means good. */
+void bbt_build(struct bbt *t, const uint8_t *marker, uint32_t blocks)
+{
+    /* TODO */
+    (void)t; (void)marker; (void)blocks;
+}
+
+bool bbt_is_bad(const struct bbt *t, uint32_t block)
+{
+    /* TODO */
+    (void)t; (void)block;
+    return false;
+}
+
+void bbt_mark_bad(struct bbt *t, uint32_t block)
+{
+    /* TODO */
+    (void)t; (void)block;
+}
+
+uint32_t bbt_good_count(const struct bbt *t)
+{
+    /* TODO */
+    (void)t;
+    return 0u;
+}
+
+/* Physical block of the n-th good block, or -1 if there is none. */
+int32_t bbt_logical_to_physical(const struct bbt *t, uint32_t logical)
+{
+    /* TODO */
+    (void)t; (void)logical;
+    return -1;
+}
+`,
+    prelude: C`
+static struct bbt trainer_t;
+static void trainer_setup(void)
+{
+    uint8_t m[16];
+    memset(m, 0xFF, sizeof m);
+    m[0] = 0x00; m[5] = 0xF0; m[6] = 0x00; m[15] = 0x7F;   /* bad: 0, 5, 6, 15 */
+    memset(&trainer_t, 0xAA, sizeof trainer_t);             /* garbage first */
+    bbt_build(&trainer_t, m, 16u);
+}
+static bool trainer_bad_set(void)
+{
+    trainer_setup();
+    return bbt_is_bad(&trainer_t, 0u) && bbt_is_bad(&trainer_t, 5u) && bbt_is_bad(&trainer_t, 6u) && bbt_is_bad(&trainer_t, 15u);
+}
+static bool trainer_good_set(void)
+{
+    trainer_setup();
+    return !bbt_is_bad(&trainer_t, 1u) && !bbt_is_bad(&trainer_t, 4u) && !bbt_is_bad(&trainer_t, 7u) && !bbt_is_bad(&trainer_t, 14u);
+}
+static bool trainer_bits(void)
+{
+    trainer_setup();
+    return trainer_t.bad[0] == 0x61u && trainer_t.bad[1] == 0x80u;
+}
+static int32_t trainer_l2p(uint32_t n) { trainer_setup(); return bbt_logical_to_physical(&trainer_t, n); }
+static bool trainer_runtime(void)
+{
+    trainer_setup();
+    bbt_mark_bad(&trainer_t, 2u);
+    bbt_mark_bad(&trainer_t, 100u);   /* ignored */
+    return bbt_is_bad(&trainer_t, 2u) && bbt_good_count(&trainer_t) == 11u && bbt_logical_to_physical(&trainer_t, 0u) == 1 && bbt_logical_to_physical(&trainer_t, 1u) == 3;
+}
+static bool trainer_big(void)
+{
+    uint8_t m[80];
+    memset(m, 0xFF, sizeof m);
+    m[63] = 0; m[70] = 0;
+    bbt_build(&trainer_t, m, 80u);
+    return trainer_t.blocks == 64u && bbt_is_bad(&trainer_t, 63u) && bbt_is_bad(&trainer_t, 70u) && bbt_good_count(&trainer_t) == 63u;
+}
+`,
+    checks: [
+      ['marked blocks are bad', 'trainer_bad_set()'],
+      ['0xFF blocks are good', 'trainer_good_set()'],
+      ['one bit per block, LSB first', 'trainer_bits()'],
+      ['good blocks are counted', '(trainer_setup(), bbt_good_count(&trainer_t)) == 12u'],
+      ['a block past the table counts as bad', '(trainer_setup(), bbt_is_bad(&trainer_t, 16u))'],
+      ['logical 0 skips bad block 0', 'trainer_l2p(0u) == 1'],
+      ['logical 4 skips bad blocks 5 and 6', 'trainer_l2p(4u) == 7'],
+      ['last good block', 'trainer_l2p(11u) == 14'],
+      ['past the last good block returns -1', 'trainer_l2p(12u) == -1'],
+      ['run-time failures are added and shift the mapping', 'trainer_runtime()'],
+      ['only BBT_MAX_BLOCKS blocks are tracked', 'trainer_big()'],
+    ],
+  },
+  {
+    id: 'ecc_hamming', topic: 'Storage and NAND', title: 'Hamming SEC-DED for a byte', summary: 'Correct one bit flip, detect two',
+    difficulty: 'Medium', minutes: 25, filename: 'ecc_hamming.c',
+    description: 'NAND bits flip: from read disturb, retention loss and wear. Every page carries an error-correcting code in its spare area. Real controllers use BCH or LDPC over whole sectors, but interviewers ask for the idea behind all of them, a Hamming code: correct any single-bit error and detect any double-bit error (SEC-DED).',
+    requirements: '<ul><li>The code word is 13 bits, stored in bits 0–12 of a <code>uint16_t</code>; bit <i>n</i> is position <i>n</i>.</li><li>Data bits d0…d7 go in positions 3, 5, 6, 7, 9, 10, 11, 12 (in that order). Parity bits go in positions 1, 2, 4 and 8: parity bit <i>p</i> makes the XOR of every position whose number has bit <i>p</i> set equal to 0.</li><li>Position 0 is an overall parity bit: it makes the XOR of all 13 bits equal to 0.</li><li><code>ecc_decode</code> returns <code>ECC_OK</code>, <code>ECC_CORRECTED</code> (one bit was wrong, including position 0) or <code>ECC_UNCORRECTABLE</code> (two bits wrong, or a syndrome that points past position 12). It writes the data byte for the first two results.</li><li>Ignore bits 13–15 of the code word.</li></ul>',
+    followups: [
+      'How many parity bits does a Hamming code need to protect a 512-byte sector? Why do NAND controllers use BCH or LDPC instead?',
+      'What does the controller do when a page needs more correction each time it is read (read retry, scrubbing, retiring the block)?',
+      'Why is it dangerous to report "corrected" when two bits flipped?',
+    ],
+    starter: C`
+#include <stdint.h>
+
+enum { ECC_UNCORRECTABLE = -1, ECC_OK = 0, ECC_CORRECTED = 1 };
+
+/* Encode one data byte into a 13-bit SEC-DED code word. */
+uint16_t ecc_encode(uint8_t data)
+{
+    /* TODO */
+    (void)data;
+    return 0u;
+}
+
+/* Check a code word, correct a single-bit error, and write the data byte. */
+int ecc_decode(uint16_t code, uint8_t *data)
+{
+    /* TODO */
+    (void)code; (void)data;
+    return ECC_UNCORRECTABLE;
+}
+`,
+    prelude: C`
+static bool trainer_roundtrip_all(void)
+{
+    for (unsigned v = 0; v < 256u; v++) {
+        uint8_t out = 0;
+        if (ecc_decode(ecc_encode((uint8_t)v), &out) != ECC_OK || out != v) return false;
+    }
+    return true;
+}
+static bool trainer_single_all(void)
+{
+    for (unsigned v = 0; v < 256u; v += 7u) {
+        uint16_t c = ecc_encode((uint8_t)v);
+        for (unsigned bit = 0; bit < 13u; bit++) {
+            uint8_t out = 0;
+            if (ecc_decode((uint16_t)(c ^ (1u << bit)), &out) != ECC_CORRECTED || out != v) return false;
+        }
+    }
+    return true;
+}
+static bool trainer_double_all(void)
+{
+    for (unsigned v = 0; v < 256u; v += 31u) {
+        uint16_t c = ecc_encode((uint8_t)v);
+        for (unsigned a = 0; a < 13u; a++)
+            for (unsigned b = a + 1u; b < 13u; b++) {
+                uint8_t out = 0;
+                if (ecc_decode((uint16_t)(c ^ (1u << a) ^ (1u << b)), &out) != ECC_UNCORRECTABLE) return false;
+            }
+    }
+    return true;
+}
+static bool trainer_high_bits_ignored(void)
+{
+    uint8_t out = 0;
+    return ecc_decode((uint16_t)(ecc_encode(0x5Au) | 0xE000u), &out) == ECC_OK && out == 0x5Au;
+}
+static bool trainer_parity_zero(void)
+{
+    for (unsigned v = 0; v < 256u; v++) {
+        uint16_t c = ecc_encode((uint8_t)v), x = 0;
+        if (c >> 13) return false;
+        for (unsigned bit = 0; bit < 13u; bit++) x ^= (uint16_t)((c >> bit) & 1u);
+        if (x) return false;
+    }
+    return true;
+}
+`,
+    checks: [
+      ['encode(0) is all zero', 'ecc_encode(0u) == 0u'],
+      ['encode(0x01): d0 at position 3 with p1, p2 and overall parity', 'ecc_encode(0x01u) == 0x000Fu'],
+      ['encode(0x80): d7 at position 12 with p4 and p8', 'ecc_encode(0x80u) == 0x1111u'],
+      ['encode(0xFF): p4 and p8 stay 0', 'ecc_encode(0xFFu) == 0x1EEEu'],
+      ['every code word has even overall parity and fits in 13 bits', 'trainer_parity_zero()'],
+      ['every byte decodes back with ECC_OK', 'trainer_roundtrip_all()'],
+      ['every single-bit flip is corrected', 'trainer_single_all()'],
+      ['every double-bit flip is reported uncorrectable', 'trainer_double_all()'],
+      ['bits 13 to 15 are ignored', 'trainer_high_bits_ignored()'],
+    ],
+  },
+  {
+    id: 'wear_level', topic: 'Storage and NAND', title: 'Wear levelling', summary: 'Spread erases across blocks',
+    difficulty: 'Medium', minutes: 20, filename: 'wear_level.c',
+    description: 'Each NAND block survives a limited number of program/erase cycles, from about 100,000 for SLC down to a few thousand or fewer for TLC and QLC. If the firmware always reuses the same few blocks, they wear out while the rest of the chip is barely used. Implement the two halves of wear levelling: dynamic (choose the least-worn free block) and static (notice when cold data is pinning blocks with low erase counts).',
+    requirements: '<ul><li><code>wl_alloc</code> picks the free, good block with the lowest erase count (ties go to the lowest index), marks it not free and returns its number, or -1 when there is none.</li><li><code>wl_release</code> erases a block: its erase count goes up by one and it becomes free. Ignore out-of-range and bad blocks.</li><li><code>wl_needs_static</code> returns true when, over the good blocks, the highest erase count minus the lowest is greater than <code>threshold</code>.</li><li><code>wl_coldest_used</code> returns the good, in-use (not free) block with the lowest erase count, ties to the lowest index, or -1. Static wear levelling moves its data so the block can rejoin the free pool.</li></ul>',
+    followups: [
+      'Dynamic wear levelling alone is not enough. Explain why with an example of a file that is written once and never changed.',
+      'Static wear levelling costs extra writes. How do you decide how often to run it?',
+      'Where do you keep the erase counts so they survive power loss?',
+    ],
+    starter: C`
+#include <stdbool.h>
+#include <stdint.h>
+
+#define WL_BLOCKS 8
+
+struct wl {
+    uint32_t erase_count[WL_BLOCKS];
+    bool free[WL_BLOCKS];
+    bool bad[WL_BLOCKS];
+};
+
+int wl_alloc(struct wl *w)
+{
+    /* TODO */
+    (void)w;
+    return -1;
+}
+
+void wl_release(struct wl *w, int block)
+{
+    /* TODO */
+    (void)w; (void)block;
+}
+
+bool wl_needs_static(const struct wl *w, uint32_t threshold)
+{
+    /* TODO */
+    (void)w; (void)threshold;
+    return false;
+}
+
+int wl_coldest_used(const struct wl *w)
+{
+    /* TODO */
+    (void)w;
+    return -1;
+}
+`,
+    prelude: C`
+static struct wl trainer_w;
+static void trainer_reset(void)
+{
+    static const uint32_t counts[WL_BLOCKS] = { 50, 10, 30, 10, 5, 90, 20, 40 };
+    for (int i = 0; i < WL_BLOCKS; i++) { trainer_w.erase_count[i] = counts[i]; trainer_w.free[i] = true; trainer_w.bad[i] = false; }
+    trainer_w.bad[4] = true;   /* lowest count, but bad */
+}
+static bool trainer_alloc_order(void)
+{
+    trainer_reset();
+    int a = wl_alloc(&trainer_w), b = wl_alloc(&trainer_w), c = wl_alloc(&trainer_w);
+    return a == 1 && b == 3 && c == 6 && !trainer_w.free[1] && !trainer_w.free[3] && !trainer_w.free[6];
+}
+static bool trainer_exhaust(void)
+{
+    trainer_reset();
+    for (int i = 0; i < 7; i++) if (wl_alloc(&trainer_w) < 0) return false;
+    return wl_alloc(&trainer_w) == -1;
+}
+static bool trainer_release(void)
+{
+    trainer_reset();
+    int a = wl_alloc(&trainer_w);
+    wl_release(&trainer_w, a);
+    wl_release(&trainer_w, -1);
+    wl_release(&trainer_w, WL_BLOCKS);
+    wl_release(&trainer_w, 4);
+    return a == 1 && trainer_w.free[1] && trainer_w.erase_count[1] == 11u && trainer_w.erase_count[4] == 5u && wl_alloc(&trainer_w) == 3;
+}
+static bool trainer_static(uint32_t threshold) { trainer_reset(); return wl_needs_static(&trainer_w, threshold); }
+static int trainer_cold(void)
+{
+    trainer_reset();
+    for (int i = 0; i < WL_BLOCKS; i++) trainer_w.free[i] = false;
+    trainer_w.free[1] = true;   /* the coldest block is free, so it is not a candidate */
+    return wl_coldest_used(&trainer_w);
+}
+`,
+    checks: [
+      ['alloc picks the lowest count, ties to the lowest index, skipping bad blocks', 'trainer_alloc_order()'],
+      ['alloc returns -1 when no good block is free', 'trainer_exhaust()'],
+      ['release erases, frees and ignores bad or out-of-range blocks', 'trainer_release()'],
+      ['spread of 80 is over a threshold of 79', 'trainer_static(79u)'],
+      ['spread of 80 is not over a threshold of 80 (bad block ignored)', '!trainer_static(80u)'],
+      ['coldest in-use block, ties to the lowest index', 'trainer_cold() == 3'],
+      ['coldest used is -1 when every block is free', '(trainer_reset(), wl_coldest_used(&trainer_w)) == -1'],
+    ],
+  },
+  {
+    id: 'ftl_map', topic: 'Storage and NAND', title: 'Page-mapped FTL with garbage collection', summary: 'Out-of-place writes, greedy GC',
+    difficulty: 'Hard', minutes: 45, filename: 'ftl_map.c',
+    description: 'NAND cannot overwrite a page in place, so a flash translation layer (FTL) writes every update to a fresh page, points the logical page at it, and marks the old copy invalid. When free pages run out, garbage collection picks a victim block, copies its still-valid pages forward and erases it. This is the heart of every SSD, eMMC and UFS controller. Build a tiny one: 8 blocks of 4 pages exposed as 20 logical pages, so 12 pages are over-provisioning.',
+    requirements: '<ul><li>A page holds one <code>uint32_t</code> (<code>data[]</code>). Keep <code>l2p</code> and <code>p2l</code> consistent: a mapped logical page and its physical page point at each other; a free or invalid physical page has <code>p2l == FTL_UNMAPPED</code>.</li><li><code>valid[b]</code> counts the valid pages in block <i>b</i>; <code>next_page[b]</code> counts the pages programmed since its last erase (a block is free when it is 0, full at <code>FTL_PAGES_PER_BLOCK</code>). Pages in a block are programmed in order.</li><li><code>ftl_write</code> programs the next page of the active block and invalidates the previous copy. When the active block is full, take the lowest-numbered free block, but keep one free block in reserve: if it is the last one, garbage-collect first. Return 0, or -1 for a bad logical page.</li><li>Garbage collection: choose the full, non-active block with the fewest valid pages (ties to the lowest index), make the reserve block active, copy each valid page into it, then erase the victim (<code>next_page</code> and <code>valid</code> to 0, <code>erase_count</code> + 1).</li><li>Count every page program, host or GC, in <code>nand_writes</code>. <code>ftl_read</code> returns -1 for an unmapped or bad logical page; <code>ftl_trim</code> unmaps one.</li></ul>',
+    followups: [
+      'Define write amplification. What makes it worse, and how does over-provisioning help?',
+      'Greedy victim selection versus cost-benefit (which also weighs the age of the data): when does greedy do badly?',
+      'Power is cut in the middle of garbage collection. How does the FTL rebuild l2p at the next boot (spare-area metadata, checkpoints, journals)?',
+      'What does TRIM tell the drive, and why does it lower write amplification?',
+    ],
+    starter: C`
+#include <stdint.h>
+
+#define FTL_BLOCKS 8
+#define FTL_PAGES_PER_BLOCK 4
+#define FTL_PHYS_PAGES (FTL_BLOCKS * FTL_PAGES_PER_BLOCK)
+#define FTL_LOGICAL_PAGES 20
+#define FTL_UNMAPPED 0xFFFFu
+
+struct ftl {
+    uint16_t l2p[FTL_LOGICAL_PAGES];     /* logical -> physical, or FTL_UNMAPPED */
+    uint16_t p2l[FTL_PHYS_PAGES];        /* physical -> logical, or FTL_UNMAPPED */
+    uint32_t data[FTL_PHYS_PAGES];       /* one word stands in for a page */
+    uint8_t valid[FTL_BLOCKS];           /* valid pages in each block */
+    uint8_t next_page[FTL_BLOCKS];       /* pages programmed since the last erase */
+    uint32_t erase_count[FTL_BLOCKS];
+    int active;                          /* block being written */
+    uint32_t nand_writes;                /* every page program, host or GC */
+};
+
+/* Everything unmapped, every block free and unworn, block 0 active. */
+void ftl_init(struct ftl *f)
+{
+    /* TODO */
+    (void)f;
+}
+
+int ftl_write(struct ftl *f, uint16_t lpn, uint32_t value)
+{
+    /* TODO */
+    (void)f; (void)lpn; (void)value;
+    return -1;
+}
+
+int ftl_read(const struct ftl *f, uint16_t lpn, uint32_t *value)
+{
+    /* TODO */
+    (void)f; (void)lpn; (void)value;
+    return -1;
+}
+
+void ftl_trim(struct ftl *f, uint16_t lpn)
+{
+    /* TODO */
+    (void)f; (void)lpn;
+}
+`,
+    prelude: C`
+static struct ftl trainer_f;
+static uint32_t trainer_shadow[FTL_LOGICAL_PAGES];
+static bool trainer_mapped[FTL_LOGICAL_PAGES];
+static uint32_t trainer_host_writes;
+
+static void trainer_start(void)
+{
+    memset(&trainer_f, 0x5A, sizeof trainer_f);
+    ftl_init(&trainer_f);
+    memset(trainer_mapped, 0, sizeof trainer_mapped);
+    trainer_host_writes = 0;
+}
+static bool trainer_w(uint16_t lpn, uint32_t value)
+{
+    trainer_host_writes++;
+    trainer_shadow[lpn] = value;
+    trainer_mapped[lpn] = true;
+    return ftl_write(&trainer_f, lpn, value) == 0;
+}
+static bool trainer_all_read_back(void)
+{
+    for (uint16_t l = 0; l < FTL_LOGICAL_PAGES; l++) {
+        uint32_t v = 0;
+        int r = ftl_read(&trainer_f, l, &v);
+        if (trainer_mapped[l] ? (r != 0 || v != trainer_shadow[l]) : r != -1) return false;
+    }
+    return true;
+}
+static bool trainer_consistent(void)
+{
+    unsigned valid[FTL_BLOCKS] = { 0 }, mapped = 0, free_blocks = 0;
+    for (uint16_t l = 0; l < FTL_LOGICAL_PAGES; l++) {
+        uint16_t p = trainer_f.l2p[l];
+        if (p == FTL_UNMAPPED) continue;
+        if (p >= FTL_PHYS_PAGES || trainer_f.p2l[p] != l) return false;
+        if (p % FTL_PAGES_PER_BLOCK >= trainer_f.next_page[p / FTL_PAGES_PER_BLOCK]) return false;
+        valid[p / FTL_PAGES_PER_BLOCK]++;
+        mapped++;
+    }
+    unsigned back = 0;
+    for (uint16_t p = 0; p < FTL_PHYS_PAGES; p++) if (trainer_f.p2l[p] != FTL_UNMAPPED) back++;
+    for (int b = 0; b < FTL_BLOCKS; b++) {
+        if (trainer_f.valid[b] != valid[b] || trainer_f.next_page[b] > FTL_PAGES_PER_BLOCK) return false;
+        if (trainer_f.next_page[b] == 0 && b != trainer_f.active) free_blocks++;
+    }
+    return back == mapped && free_blocks >= 1;
+}
+static uint32_t trainer_rng = 12345u;
+static uint32_t trainer_rand(void) { trainer_rng = trainer_rng * 1103515245u + 12345u; return trainer_rng >> 8; }
+
+static bool trainer_basic(void)
+{
+    trainer_start();
+    return trainer_w(3, 0xAAAA0003u) && trainer_w(0, 0xAAAA0000u) && trainer_all_read_back() && trainer_f.nand_writes == 2u;
+}
+static bool trainer_overwrite(void)
+{
+    trainer_start();
+    bool ok = trainer_w(7, 1u) && trainer_w(7, 2u) && trainer_w(7, 3u);
+    return ok && trainer_all_read_back() && trainer_f.valid[0] == 1u && trainer_f.next_page[0] == 3u;
+}
+static bool trainer_fill(void)
+{
+    trainer_start();
+    for (uint16_t l = 0; l < FTL_LOGICAL_PAGES; l++) if (!trainer_w(l, 0x100u + l)) return false;
+    return trainer_all_read_back() && trainer_consistent();
+}
+static bool trainer_churn(unsigned rounds)
+{
+    trainer_start();
+    for (uint16_t l = 0; l < FTL_LOGICAL_PAGES; l++) if (!trainer_w(l, l)) return false;
+    for (unsigned i = 0; i < rounds; i++) {
+        uint16_t l = (uint16_t)(trainer_rand() % FTL_LOGICAL_PAGES);
+        if (!trainer_w(l, trainer_rand())) return false;
+        if (!trainer_consistent()) return false;
+    }
+    return trainer_all_read_back();
+}
+static bool trainer_gc_happened(void)
+{
+    if (!trainer_churn(500)) return false;
+    uint32_t erases = 0;
+    for (int b = 0; b < FTL_BLOCKS; b++) erases += trainer_f.erase_count[b];
+    return erases > 0u && trainer_f.nand_writes > trainer_host_writes;
+}
+static bool trainer_hot_cold(void)
+{
+    trainer_start();
+    for (uint16_t l = 0; l < FTL_LOGICAL_PAGES; l++) if (!trainer_w(l, l)) return false;
+    for (unsigned i = 0; i < 400u; i++) if (!trainer_w(0, i)) return false;
+    /* Greedy GC finds blocks holding only stale copies of page 0, so it copies little. */
+    return trainer_all_read_back() && trainer_f.nand_writes < trainer_host_writes + 120u;
+}
+static bool trainer_trim(void)
+{
+    trainer_start();
+    bool ok = trainer_w(4, 44u) && trainer_w(5, 55u);
+    ftl_trim(&trainer_f, 4);
+    trainer_mapped[4] = false;
+    ftl_trim(&trainer_f, FTL_LOGICAL_PAGES);
+    return ok && trainer_all_read_back() && trainer_consistent() && trainer_f.valid[0] == 1u;
+}
+`,
+    checks: [
+      ['init leaves everything unmapped', '(trainer_start(), trainer_all_read_back() && trainer_consistent() && trainer_f.active == 0 && trainer_f.nand_writes == 0u)'],
+      ['writes read back and count one program each', 'trainer_basic()'],
+      ['an overwrite goes to a new page and invalidates the old one', 'trainer_overwrite()'],
+      ['a bad logical page is rejected', '(trainer_start(), ftl_write(&trainer_f, FTL_LOGICAL_PAGES, 1u) == -1)'],
+      ['filling every logical page keeps the tables consistent', 'trainer_fill()'],
+      ['200 random overwrites never fail and keep the tables consistent', 'trainer_churn(200u)'],
+      ['garbage collection erases blocks and adds GC writes', 'trainer_gc_happened()'],
+      ['hammering one page keeps write amplification low with greedy GC', 'trainer_hot_cold()'],
+      ['trim unmaps a page and lowers its block\'s valid count', 'trainer_trim()'],
+    ],
+  },
+  {
+    id: 'sata_fis', topic: 'Storage and NAND', title: 'SATA command FIS', summary: 'Build H2D, decode D2H',
+    difficulty: 'Medium', minutes: 20, filename: 'sata_fis.c',
+    description: 'A SATA host sends an ATA command to the drive in a 20-byte Register Host-to-Device FIS (Frame Information Structure), and the drive answers with a Register Device-to-Host FIS carrying the status and error registers. In AHCI the driver writes the command FIS into the command table in memory and the HBA sends it. Build one for the 48-bit READ DMA EXT and WRITE DMA EXT commands, and decode the answer.',
+    requirements: '<ul><li><code>fis_rw_ext</code> fills all 20 bytes: [0] = 0x27, [1] = 0x80 (the C bit: this FIS carries a command), [2] = command, [3] features 7:0 = 0, [4..6] LBA bits 7:0, 15:8, 23:16, [7] device = 0x40 (LBA mode), [8..10] LBA bits 31:24, 39:32, 47:40, [11] features 15:8 = 0, [12..13] count low then high, [14..19] = 0.</li><li>Return 0, or -1 (writing nothing) when the LBA does not fit in 48 bits, the count is 0 or over 65536, or the range runs past LBA 2<sup>48</sup>. A count of 65536 is sent as 0.</li><li><code>fis_d2h_result</code> returns -1 if byte 0 is not 0x34. Otherwise, with the status in byte 2: 1 if BSY (0x80) is set; 2 if ERR (0x01) or DF (0x20) is set, also writing the error register (byte 3) to <code>*error</code>; else 0.</li></ul>',
+    followups: [
+      'What are NCQ and READ FPDMA QUEUED, and why do they matter for a hard drive and for an SSD?',
+      'In AHCI, what are the command list, command table and PRDT, and what does writing a bit in PxCI do?',
+      'Why does 48-bit LBA exist? What was the capacity limit of 28-bit LBA with 512-byte sectors?',
+    ],
+    starter: C`
+#include <stdint.h>
+
+#define ATA_READ_DMA_EXT  0x25u
+#define ATA_WRITE_DMA_EXT 0x35u
+
+int fis_rw_ext(uint8_t fis[20], uint8_t command, uint64_t lba, uint32_t count)
+{
+    /* TODO */
+    (void)fis; (void)command; (void)lba; (void)count;
+    return -1;
+}
+
+int fis_d2h_result(const uint8_t fis[20], uint8_t *error)
+{
+    /* TODO */
+    (void)fis; (void)error;
+    return -1;
+}
+`,
+    prelude: C`
+static uint8_t trainer_fis[20];
+static bool trainer_build(uint8_t cmd, uint64_t lba, uint32_t count)
+{
+    memset(trainer_fis, 0xEE, sizeof trainer_fis);
+    return fis_rw_ext(trainer_fis, cmd, lba, count) == 0;
+}
+static bool trainer_eq(const uint8_t *want)
+{
+    return memcmp(trainer_fis, want, 20) == 0;
+}
+static bool trainer_rejects(uint64_t lba, uint32_t count)
+{
+    memset(trainer_fis, 0xEE, sizeof trainer_fis);
+    if (fis_rw_ext(trainer_fis, ATA_READ_DMA_EXT, lba, count) != -1) return false;
+    for (int i = 0; i < 20; i++) if (trainer_fis[i] != 0xEE) return false;
+    return true;
+}
+static uint8_t trainer_err;
+static bool trainer_d2h(uint8_t type, uint8_t status, uint8_t err, int want)
+{
+    uint8_t f[20] = { 0 };
+    f[0] = type; f[1] = 0x40; f[2] = status; f[3] = err;
+    trainer_err = 0x55;
+    return fis_d2h_result(f, &trainer_err) == want;
+}
+`,
+    checks: [
+      ['read of 8 sectors at LBA 0', '(trainer_build(ATA_READ_DMA_EXT, 0u, 8u) && trainer_eq((const uint8_t[20]){ 0x27, 0x80, 0x25, 0, 0, 0, 0, 0x40, 0, 0, 0, 0, 8, 0 }))'],
+      ['48-bit LBA bytes in the right slots', '(trainer_build(ATA_WRITE_DMA_EXT, 0x0000A1B2C3D4E5F6ull, 0x0102u) && trainer_eq((const uint8_t[20]){ 0x27, 0x80, 0x35, 0, 0xF6, 0xE5, 0xD4, 0x40, 0xC3, 0xB2, 0xA1, 0, 0x02, 0x01 }))'],
+      ['a count of 65536 is sent as 0', '(trainer_build(ATA_READ_DMA_EXT, 100u, 65536u) && trainer_fis[12] == 0 && trainer_fis[13] == 0)'],
+      ['bytes 14 to 19 are zero', '(trainer_build(ATA_READ_DMA_EXT, 1u, 1u) && trainer_eq((const uint8_t[20]){ 0x27, 0x80, 0x25, 0, 1, 0, 0, 0x40, 0, 0, 0, 0, 1, 0 }))'],
+      ['the last sector of the 48-bit space is accepted', 'trainer_build(ATA_READ_DMA_EXT, 0xFFFFFFFFFFFFull, 1u)'],
+      ['count 0 is rejected and nothing is written', 'trainer_rejects(0u, 0u)'],
+      ['count over 65536 is rejected', 'trainer_rejects(0u, 65537u)'],
+      ['an LBA past 48 bits is rejected', 'trainer_rejects(0x1000000000000ull, 1u)'],
+      ['a range past the end is rejected', 'trainer_rejects(0xFFFFFFFFFFFFull, 2u)'],
+      ['D2H success: DRDY only, error left alone', 'trainer_d2h(0x34, 0x40, 0x00, 0) && trainer_err == 0x55'],
+      ['D2H busy', 'trainer_d2h(0x34, 0xC0, 0x00, 1)'],
+      ['D2H error returns the error register', 'trainer_d2h(0x34, 0x41, 0x04, 2) && trainer_err == 0x04'],
+      ['D2H device fault counts as an error', 'trainer_d2h(0x34, 0x60, 0x10, 2) && trainer_err == 0x10'],
+      ['not a D2H FIS', 'trainer_d2h(0x27, 0x40, 0x00, -1)'],
+    ],
+  },
+  {
+    id: 'pcie_cfg', topic: 'Storage and NAND', title: 'PCIe config space', summary: 'Capability list and BAR sizing',
+    difficulty: 'Medium', minutes: 25, filename: 'pcie_cfg.c',
+    description: 'Every PCIe function, including an NVMe SSD, has a configuration space that the host reads during enumeration: IDs and class code, BARs that say how much memory the device needs, and a linked list of capabilities (power management, MSI, MSI-X, PCI Express). Write the helpers an enumeration routine or a bring-up tool uses.',
+    requirements: '<ul><li>Config space is 256 little-endian bytes. <code>cfg_read16</code> and <code>cfg_read32</code> read at a byte offset.</li><li><code>pcie_is_nvme</code> is true when the class code is 0x010802: base class at 0x0B, subclass at 0x0A, programming interface at 0x09.</li><li><code>pcie_find_cap</code> returns the offset of the first capability with this ID, or 0. Only walk the list when bit 4 of the status register (0x06) is set. The first pointer is at 0x34; each capability has its ID at offset +0 and the next pointer at +1. Mask off the low two bits of every pointer, stop at 0, and treat a pointer below 0x40 or a walk longer than 48 steps as the end (a broken or looping list).</li><li><code>pcie_bar_size</code> takes what a 32-bit BAR reads back after all ones were written to it and returns the size of the region: mask the low 4 bits for a memory BAR or the low 2 bits for an I/O BAR (bit 0 set), then size = ~mask + 1. A read-back of 0 means the BAR is not implemented: return 0.</li><li><code>pcie_bar64_size</code> does the same for a 64-bit memory BAR from its low and high read-backs.</li></ul>',
+    followups: [
+      'Why does the BAR sizing trick work? What must the host do to the command register before and after sizing?',
+      'What is ECAM, and where does the extended configuration space (0x100 to 0xFFF) come from?',
+      'Name the three layers of PCIe and one thing each does (TLPs, ACK/NAK and LCRC, LTSSM and link training).',
+      'Posted versus non-posted transactions: which one is a memory write, and why does it matter for ordering?',
+    ],
+    starter: C`
+#include <stdbool.h>
+#include <stdint.h>
+
+uint16_t cfg_read16(const uint8_t *cfg, unsigned off)
+{
+    /* TODO */
+    (void)cfg; (void)off;
+    return 0u;
+}
+
+uint32_t cfg_read32(const uint8_t *cfg, unsigned off)
+{
+    /* TODO */
+    (void)cfg; (void)off;
+    return 0u;
+}
+
+bool pcie_is_nvme(const uint8_t cfg[256])
+{
+    /* TODO */
+    (void)cfg;
+    return false;
+}
+
+/* Offset of the first capability with this ID, or 0. */
+unsigned pcie_find_cap(const uint8_t cfg[256], uint8_t cap_id)
+{
+    /* TODO */
+    (void)cfg; (void)cap_id;
+    return 0u;
+}
+
+uint32_t pcie_bar_size(uint32_t readback)
+{
+    /* TODO */
+    (void)readback;
+    return 0u;
+}
+
+uint64_t pcie_bar64_size(uint32_t lo, uint32_t hi)
+{
+    /* TODO */
+    (void)lo; (void)hi;
+    return 0u;
+}
+`,
+    prelude: C`
+static uint8_t trainer_cfg[256];
+static void trainer_make(void)
+{
+    memset(trainer_cfg, 0, sizeof trainer_cfg);
+    trainer_cfg[0x00] = 0x4D; trainer_cfg[0x01] = 0x14;            /* vendor 0x144D */
+    trainer_cfg[0x02] = 0x08; trainer_cfg[0x03] = 0xA8;            /* device 0xA808 */
+    trainer_cfg[0x06] = 0x10;                                       /* capabilities list */
+    trainer_cfg[0x09] = 0x02; trainer_cfg[0x0A] = 0x08; trainer_cfg[0x0B] = 0x01;
+    trainer_cfg[0x10] = 0x04; trainer_cfg[0x11] = 0x00; trainer_cfg[0x12] = 0x10; trainer_cfg[0x13] = 0xFE;
+    trainer_cfg[0x34] = 0x43;                                       /* low bits set on purpose */
+    trainer_cfg[0x40] = 0x01; trainer_cfg[0x41] = 0x50;             /* PM */
+    trainer_cfg[0x50] = 0x05; trainer_cfg[0x51] = 0x70;             /* MSI */
+    trainer_cfg[0x70] = 0x10; trainer_cfg[0x71] = 0xB2;             /* PCI Express */
+    trainer_cfg[0xB0] = 0x11; trainer_cfg[0xB1] = 0x00;             /* MSI-X, end */
+}
+static unsigned trainer_find(uint8_t id) { trainer_make(); return pcie_find_cap(trainer_cfg, id); }
+static unsigned trainer_loop(void)
+{
+    trainer_make();
+    trainer_cfg[0x51] = 0x40;   /* MSI points back to PM */
+    return pcie_find_cap(trainer_cfg, 0x10);
+}
+static unsigned trainer_no_list(void)
+{
+    trainer_make();
+    trainer_cfg[0x06] = 0x00;
+    return pcie_find_cap(trainer_cfg, 0x01);
+}
+static unsigned trainer_low_ptr(void)
+{
+    trainer_make();
+    trainer_cfg[0x41] = 0x20;   /* points into the header: broken */
+    return pcie_find_cap(trainer_cfg, 0x05);
+}
+`,
+    checks: [
+      ['read16 vendor ID', '(trainer_make(), cfg_read16(trainer_cfg, 0x00)) == 0x144Du'],
+      ['read32 vendor and device', '(trainer_make(), cfg_read32(trainer_cfg, 0x00)) == 0xA808144Du'],
+      ['read32 of BAR0 with the top byte set', '(trainer_make(), cfg_read32(trainer_cfg, 0x10)) == 0xFE100004u'],
+      ['class code 0x010802 is NVMe', '(trainer_make(), pcie_is_nvme(trainer_cfg))'],
+      ['another class code is not NVMe', '(trainer_make(), trainer_cfg[0x0A] = 0x06, !pcie_is_nvme(trainer_cfg))'],
+      ['find the first capability, low pointer bits masked', 'trainer_find(0x01) == 0x40u'],
+      ['find a capability in the middle', 'trainer_find(0x10) == 0x70u'],
+      ['find the last capability', 'trainer_find(0x11) == 0xB0u'],
+      ['a missing capability returns 0', 'trainer_find(0x09) == 0u'],
+      ['no capabilities bit means no list', 'trainer_no_list() == 0u'],
+      ['a looping list ends instead of hanging', 'trainer_loop() == 0u'],
+      ['a pointer into the header ends the walk', 'trainer_low_ptr() == 0u'],
+      ['16 KB memory BAR', 'pcie_bar_size(0xFFFFC000u) == 0x4000u'],
+      ['prefetchable flag bits are masked', 'pcie_bar_size(0xFFF00008u) == 0x100000u'],
+      ['256-byte I/O BAR', 'pcie_bar_size(0xFFFFFF01u) == 0x100u'],
+      ['2 GB memory BAR', 'pcie_bar_size(0x80000000u) == 0x80000000u'],
+      ['unimplemented BAR is 0', 'pcie_bar_size(0u) == 0u'],
+      ['64-bit BAR of 16 GB', 'pcie_bar64_size(0x0000000Cu, 0xFFFFFFFCu) == 0x400000000ull'],
+      ['64-bit BAR of 1 MB', 'pcie_bar64_size(0xFFF0000Cu, 0xFFFFFFFFu) == 0x100000ull'],
+    ],
+  },
+  {
+    id: 'nvme_queue', topic: 'Storage and NAND', title: 'NVMe submission and completion queues', summary: 'Doorbells and the phase tag',
+    difficulty: 'Hard', minutes: 35, filename: 'nvme_queue.c',
+    description: 'NVMe talks to an SSD through pairs of ring buffers in host memory. The host writes commands into a submission queue and rings the tail doorbell; the controller writes completion entries into a completion queue, and the host finds new ones by checking a phase tag that flips every time the queue wraps. Write the host side of one queue pair. A simulated controller in the checker consumes your commands and posts completions.',
+    requirements: '<ul><li><code>nvmeq_init</code> clears the whole structure and sets the expected <code>phase</code> to 1 (the completion queue memory starts zeroed, so the first pass of entries arrives with phase 1).</li><li><code>nvmeq_submit</code> returns -1 when the queue is full, that is when <code>(sq_tail + 1) % NVMEQ_DEPTH == sq_head</code> (one slot is always left empty). Otherwise copy the command to <code>sq[sq_tail]</code>, advance the tail with wraparound, write the new tail to <code>sq_doorbell</code> and return 0.</li><li><code>nvmeq_reap</code> looks at <code>cq[cq_head]</code>. If bit 0 of its <code>status</code> (the phase tag) is not the expected phase, return 0. Otherwise copy the entry out, set <code>sq_head</code> from the entry (it tells the host how far the controller has read), advance <code>cq_head</code>, flipping the expected phase when it wraps to 0, write <code>cq_head</code> to <code>cq_doorbell</code> and return 1.</li></ul>',
+    followups: [
+      'Why does NVMe use a phase tag instead of a "valid" flag that the host clears?',
+      'Why is leaving one slot empty the usual way to tell a full ring from an empty one? What else could you do?',
+      'The doorbells are MMIO registers. What must happen before the doorbell write so the controller never reads a half-written command (memory barriers, write-combining)?',
+      'Why does NVMe scale better than AHCI on many cores (queues per core, 64K queues, no shared lock)?',
+    ],
+    starter: C`
+#include <stdint.h>
+
+#define NVMEQ_DEPTH 4
+
+struct nvme_sqe {            /* trimmed: a real entry is 64 bytes */
+    uint8_t opcode;
+    uint16_t cid;            /* command identifier */
+    uint32_t nsid;
+    uint64_t slba;
+    uint16_t nlb;
+};
+
+struct nvme_cqe {            /* trimmed: a real entry is 16 bytes */
+    uint32_t result;
+    uint16_t sq_head;        /* how far the controller has read the SQ */
+    uint16_t sq_id;
+    uint16_t cid;
+    uint16_t status;         /* bit 0: phase tag; bits 15:1: status field */
+};
+
+struct nvme_queue {
+    struct nvme_sqe sq[NVMEQ_DEPTH];
+    uint16_t sq_tail;
+    uint16_t sq_head;        /* last value reported by the controller */
+    struct nvme_cqe cq[NVMEQ_DEPTH];
+    uint16_t cq_head;
+    uint8_t phase;           /* phase the next new entry will carry */
+    uint32_t sq_doorbell;    /* stand-ins for the MMIO doorbell registers */
+    uint32_t cq_doorbell;
+};
+
+void nvmeq_init(struct nvme_queue *q)
+{
+    /* TODO */
+    (void)q;
+}
+
+int nvmeq_submit(struct nvme_queue *q, const struct nvme_sqe *cmd)
+{
+    /* TODO */
+    (void)q; (void)cmd;
+    return -1;
+}
+
+int nvmeq_reap(struct nvme_queue *q, struct nvme_cqe *out)
+{
+    /* TODO */
+    (void)q; (void)out;
+    return 0;
+}
+`,
+    prelude: C`
+/* A tiny controller: reads commands up to the SQ doorbell and posts one
+   completion per command, with status field 0 (success). */
+static struct nvme_queue trainer_q;
+static uint16_t trainer_ctl_sq_head, trainer_ctl_cq_tail;
+static uint8_t trainer_ctl_phase;
+static void trainer_start(void)
+{
+    memset(&trainer_q, 0x77, sizeof trainer_q);
+    nvmeq_init(&trainer_q);
+    trainer_ctl_sq_head = 0; trainer_ctl_cq_tail = 0; trainer_ctl_phase = 1;
+}
+static int trainer_controller(int max)
+{
+    int done = 0;
+    while (done < max && trainer_ctl_sq_head != (uint16_t)trainer_q.sq_doorbell) {
+        if ((uint16_t)((trainer_ctl_cq_tail + 1u) % NVMEQ_DEPTH) == (uint16_t)trainer_q.cq_doorbell) break;   /* CQ full */
+        const struct nvme_sqe *c = &trainer_q.sq[trainer_ctl_sq_head];
+        trainer_ctl_sq_head = (uint16_t)((trainer_ctl_sq_head + 1u) % NVMEQ_DEPTH);
+        struct nvme_cqe *e = &trainer_q.cq[trainer_ctl_cq_tail];
+        e->result = (uint32_t)c->slba + c->nlb;
+        e->sq_head = trainer_ctl_sq_head;
+        e->sq_id = 1;
+        e->cid = c->cid;
+        e->status = trainer_ctl_phase;
+        trainer_ctl_cq_tail = (uint16_t)((trainer_ctl_cq_tail + 1u) % NVMEQ_DEPTH);
+        if (trainer_ctl_cq_tail == 0) trainer_ctl_phase ^= 1u;
+        done++;
+    }
+    return done;
+}
+static int trainer_submit(uint16_t cid)
+{
+    struct nvme_sqe c = { 0x02, cid, 1u, 1000u + cid, 7u };
+    return nvmeq_submit(&trainer_q, &c);
+}
+static bool trainer_init_ok(void)
+{
+    trainer_start();
+    return trainer_q.sq_tail == 0 && trainer_q.sq_head == 0 && trainer_q.cq_head == 0 && trainer_q.phase == 1
+        && trainer_q.cq[0].status == 0 && trainer_q.cq[3].status == 0 && trainer_q.sq_doorbell == 0 && trainer_q.cq_doorbell == 0;
+}
+static bool trainer_submit_one(void)
+{
+    trainer_start();
+    return trainer_submit(5) == 0 && trainer_q.sq_tail == 1 && trainer_q.sq_doorbell == 1u && trainer_q.sq[0].cid == 5 && trainer_q.sq[0].slba == 1005u;
+}
+static bool trainer_full(void)
+{
+    trainer_start();
+    return trainer_submit(1) == 0 && trainer_submit(2) == 0 && trainer_submit(3) == 0 && trainer_submit(4) == -1 && trainer_q.sq_doorbell == 3u;
+}
+static bool trainer_nothing_new(void)
+{
+    trainer_start();
+    struct nvme_cqe e;
+    return nvmeq_reap(&trainer_q, &e) == 0 && trainer_q.cq_head == 0;
+}
+static bool trainer_round_trip(void)
+{
+    trainer_start();
+    struct nvme_cqe e = { 0 };
+    if (trainer_submit(9) != 0 || trainer_controller(8) != 1) return false;
+    return nvmeq_reap(&trainer_q, &e) == 1 && e.cid == 9 && e.result == 1016u && trainer_q.cq_head == 1 && trainer_q.cq_doorbell == 1u
+        && trainer_q.sq_head == 1 && nvmeq_reap(&trainer_q, &e) == 0;
+}
+static bool trainer_sq_head_frees_space(void)
+{
+    trainer_start();
+    struct nvme_cqe e;
+    if (trainer_submit(1) || trainer_submit(2) || trainer_submit(3)) return false;
+    trainer_controller(2);
+    if (trainer_submit(4) != -1) return false;   /* host has not seen the new SQ head yet */
+    if (nvmeq_reap(&trainer_q, &e) != 1) return false;
+    return trainer_submit(4) == 0;
+}
+static bool trainer_many(void)
+{
+    trainer_start();
+    uint16_t next_cid = 0, expect = 0;
+    struct nvme_cqe e;
+    for (int round = 0; round < 40; round++) {
+        while (trainer_submit(next_cid) == 0) next_cid++;
+        trainer_controller(round % 3 + 1);
+        while (nvmeq_reap(&trainer_q, &e) == 1) {
+            if (e.cid != expect) return false;
+            expect++;
+        }
+    }
+    return expect > 30 && expect <= next_cid && trainer_q.cq_doorbell == trainer_q.cq_head;
+}
+`,
+    checks: [
+      ['init clears the queue and expects phase 1', 'trainer_init_ok()'],
+      ['submit copies the command and rings the SQ doorbell', 'trainer_submit_one()'],
+      ['the queue is full with one slot left empty', 'trainer_full()'],
+      ['an empty CQ reaps nothing', 'trainer_nothing_new()'],
+      ['a completion is reaped once, with its CID and the new SQ head', 'trainer_round_trip()'],
+      ['SQ space comes back only through the completion\'s SQ head', 'trainer_sq_head_frees_space()'],
+      ['completions keep arriving in order across many wraps (phase flips)', 'trainer_many()'],
+    ],
+  },
   /* ========================================================== Find the bug */
   {
     id: 'bug_adc_macros', topic: 'Find the bug', title: 'ADC peak macros', summary: 'Two macros, two bugs',
@@ -3176,6 +4083,71 @@ static int trainer_read(void) {
       ['a full FIFO works when the counters wrap at 256', 'trainer_full(252u)'],
       ['a long stream keeps its order', 'trainer_stream()'],
       ['rb_read copies in order and stops when empty', 'trainer_read()'],
+    ],
+  },
+  {
+    id: 'bug_scsi_read10', topic: 'Find the bug', title: 'SCSI READ(10) handler', summary: 'Big-endian CDB, 4 TB offsets, three bugs',
+    difficulty: 'Medium', minutes: 15, filename: 'bug_scsi_read10.c',
+    description: 'A storage target (a SAS drive, a USB mass-storage device, an iSCSI target) receives SCSI commands as a CDB. This handler decodes READ(10), checks the range against the disk capacity, and turns the LBA into a byte offset. It compiles cleanly and works for small disks, but has three planted bugs that show up on large LBAs and near the end of the disk. Find and fix them without changing the function signatures.',
+    requirements: '<ul><li><code>parse_read10</code>: opcode 0x28 in byte 0, the LBA big-endian in bytes 2–5, the transfer length big-endian in bytes 7–8. Return -1 for another opcode.</li><li><code>range_ok</code>: true when blocks <code>lba</code> to <code>lba + count - 1</code> all lie below <code>capacity</code>. A count of 0 is valid (it transfers nothing) when <code>lba</code> is at most <code>capacity</code>.</li><li><code>lba_to_offset</code>: the byte offset of an LBA with 512-byte blocks, correct for every 32-bit LBA.</li></ul>',
+    followups: [
+      'In SCSI a READ(10) transfer length of 0 means no blocks, but in 28-bit ATA a sector count of 0 means 256. Why do such differences matter in a SAT (SCSI-to-ATA) translation layer?',
+      'When does a host switch from READ(10) to READ(16)?',
+      'The range check fails. Which sense key and additional sense code should the target return (ILLEGAL REQUEST, LBA OUT OF RANGE)?',
+    ],
+    starter: C`
+#include <stdbool.h>
+#include <stdint.h>
+
+#define BLOCK_SIZE 512u
+
+int parse_read10(const uint8_t cdb[10], uint32_t *lba, uint16_t *blocks)
+{
+    if (cdb[0] != 0x28) return -1;
+    *lba = cdb[2] << 24 | cdb[3] << 16 | cdb[4] << 8 | cdb[5];
+    *blocks = (uint16_t)(cdb[7] << 8 | cdb[8]);
+    return 0;
+}
+
+bool range_ok(uint32_t lba, uint32_t count, uint32_t capacity)
+{
+    return lba + count <= capacity;
+}
+
+uint64_t lba_to_offset(uint32_t lba)
+{
+    return lba * BLOCK_SIZE;
+}
+`,
+    prelude: C`
+static bool trainer_parse(uint8_t b2, uint8_t b3, uint8_t b4, uint8_t b5, uint8_t b7, uint8_t b8, uint32_t want_lba, uint16_t want_blocks)
+{
+    const uint8_t cdb[10] = { 0x28, 0, b2, b3, b4, b5, 0, b7, b8, 0 };
+    uint32_t lba = 1u;
+    uint16_t blocks = 1u;
+    return parse_read10(cdb, &lba, &blocks) == 0 && lba == want_lba && blocks == want_blocks;
+}
+static bool trainer_wrong_opcode(void)
+{
+    const uint8_t cdb[10] = { 0x2A, 0, 0, 0, 0, 1, 0, 0, 1, 0 };
+    uint32_t lba = 5u;
+    uint16_t blocks = 5u;
+    return parse_read10(cdb, &lba, &blocks) == -1;
+}
+`,
+    checks: [
+      ['small LBA and length', 'trainer_parse(0x00, 0x00, 0x12, 0x34, 0x00, 0x08, 0x1234u, 8u)'],
+      ['LBA with the top bit set', 'trainer_parse(0x80, 0x00, 0x00, 0x01, 0x00, 0x01, 0x80000001u, 1u)'],
+      ['LBA 0xFFFFFFFF and length 0xFFFF', 'trainer_parse(0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFFFFFFFFu, 0xFFFFu)'],
+      ['another opcode is rejected', 'trainer_wrong_opcode()'],
+      ['a range inside the disk is fine', 'range_ok(10u, 8u, 100u)'],
+      ['a range ending on the last block is fine', 'range_ok(92u, 8u, 100u)'],
+      ['a range one past the end is rejected', '!range_ok(93u, 8u, 100u)'],
+      ['a range that wraps 32 bits is rejected', '!range_ok(0xFFFFFFF0u, 0x20u, 100u)'],
+      ['a zero-length read at the capacity is fine', 'range_ok(100u, 0u, 100u)'],
+      ['offset of a small LBA', 'lba_to_offset(3u) == 1536u'],
+      ['offset of an LBA past 4 GB', 'lba_to_offset(0x00800000u) == 0x100000000ull'],
+      ['offset of the largest LBA', 'lba_to_offset(0xFFFFFFFFu) == 0x1FFFFFFFE00ull'],
     ],
   },
 ];

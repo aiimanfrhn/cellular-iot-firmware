@@ -2,11 +2,11 @@
 
 A practice site for embedded and firmware software interviews that runs in the browser. Clang, compiled to WebAssembly, builds and checks your C in a background worker, so no server or native toolchain is needed and your code is not uploaded. The first visit downloads about 28 MB of compiler assets; the browser caches them after that.
 
-A first visit opens a welcome page that asks what you are preparing for (learning C, embedded or firmware interviews, network platform roles, or just trying C) and opens the matching part of the site. The *New here?* link in the sidebar brings it back.
+A first visit opens a welcome page that asks what you are preparing for (learning C, embedded or firmware interviews, network platform roles, storage firmware roles, or just trying C) and opens the matching part of the site. The *New here?* link in the sidebar brings it back.
 
 ## Practise: coding problems
 
-42 problems in nine topics, 13 easy, 24 medium and 5 hard:
+51 problems in ten topics, 13 easy, 31 medium and 7 hard:
 
 | Topic | Problems |
 |---|---|
@@ -18,7 +18,8 @@ A first visit opens a welcome page that asks what you are preparing for (learnin
 | Networking | Subnet masks and prefixes, parse an IPv4 address, MAC addresses, Internet checksum, Ethernet and VLAN header, validate an IPv4 header, MAC learning table |
 | Platform and hardware | Poll a register with a timeout, temperature sensor reading, software timers |
 | State machines | Button debouncer, fan control with hysteresis |
-| Find the bug | ADC peak macros, frame checksum as hex, modem counters report, tick timeouts, dual encoder fusion, UART receive FIFO |
+| Storage and NAND | NAND page addressing, bad block table, Hamming SEC-DED for a byte, wear levelling, page-mapped FTL with garbage collection, SATA command FIS, PCIe config space, NVMe submission and completion queues |
+| Find the bug | ADC peak macros, frame checksum as hex, modem counters report, tick timeouts, dual encoder fusion, UART receive FIFO, SCSI READ(10) handler |
 
 Each problem has a difficulty, a target time and the follow-up questions interviewers commonly ask next. The **Find the bug** problems copy a common written-test format: the starter is realistic code that compiles cleanly but has two or three planted bugs (macro pitfalls, sign extension, promotion, off-by-one, wraparound), and the checks pass once every bug is fixed.
 
@@ -31,8 +32,9 @@ Each problem has a difficulty, a target time and the follow-up questions intervi
 
 ## Study: guides, quizzes and the learning guide
 
-- **Study guide and quiz** covers the spoken part of the interview in ten topics: C and the compiler, pointers and arrays, memory management, interrupts and concurrency, RTOS, embedded memory, hardware and buses, reliability and boot, read the code, and networking. Each topic opens on a study guide with notes, code examples and points worth saying in an interview, then multiple-choice questions with explanations (102 in all, plus a shuffled mixed review). **Read the code** asks "what does this print?" and "what is wrong with this code?" about short snippets; every printed answer is confirmed by compiling and running the snippet. Keys 1–4 choose an answer and Enter checks it.
+- **Study guide and quiz** covers the spoken part of the interview in twelve topics: C and the compiler, pointers and arrays, memory management, interrupts and concurrency, RTOS, embedded memory, hardware and buses, reliability and boot, read the code, networking, NAND flash and FTL, and storage interfaces. Each topic opens on a study guide with notes, code examples and points worth saying in an interview, then multiple-choice questions with explanations (126 in all, plus a shuffled mixed review). **Read the code** asks "what does this print?" and "what is wrong with this code?" about short snippets; every printed answer is confirmed by compiling and running the snippet. Keys 1–4 choose an answer and Enter checks it.
 - The **Learning guide** sums everything up in 12 areas, each split into *what to remember* (facts, numbers and syntax to know by heart) and *what to understand* (ideas to explain in your own words), with links to the matching guides, quizzes and plan days.
+- The **storage firmware track** ([`docs/storage-firmware-plan.md`](../docs/storage-firmware-plan.md)) is a 3-week plan for SSD, flash-controller and other storage roles that ask for SATA, SAS, PCIe or NAND. It orders the *NAND flash and FTL* and *Storage interfaces* guides, the *Storage and NAND* problems and the matching interview questions, and adds hands-on work with real Linux tools. The welcome page's *storage firmware roles* path opens it at the NAND guide.
 - The **14-day training plan** orders the problems for network platform software roles, such as C developers on switches, routers and access points. It adds study questions on networking, Linux, concurrency, debugging and behavioural interviews, and each day has its own study guide and 5-question quiz.
 
 ## Remember: Smart review
@@ -54,18 +56,18 @@ The service worker (`dist/sw.js`) is generated at build time from `sw-template.j
 
 ## Rehearse: mock interview test
 
-The **Mock interview test** rehearses a whole embedded interview round: 10 concept questions dealt across topics (networking left out), then two coding problems, one easier and one harder, under one clock of 30 to 50 minutes. There are no hints and no feedback until you submit. The test problems start from the starter code in their own drafts, so your saved work is untouched, and the test submits itself when time runs out, even if the page was closed. The scorecard weighs the questions 40% and the coding 60%, lists the missed questions with explanations, links the study guides for weak topics and the problems to retry, and keeps a history of the last 10 attempts.
+The **Mock interview test** rehearses a whole embedded interview round: 10 concept questions dealt across topics (networking and the storage topics left out, as they are role-specific), then two coding problems, one easier and one harder, under one clock of 30 to 50 minutes. There are no hints and no feedback until you submit. The test problems start from the starter code in their own drafts, so your saved work is untouched, and the test submits itself when time runs out, even if the page was closed. The scorecard weighs the questions 40% and the coding 60%, lists the missed questions with explanations, links the study guides for weak topics and the problems to retry, and keeps a history of the last 10 attempts.
 
 ## Rehearse: interview practice run
 
-The **Interview practice run** covers the spoken part of the interview, built from my resume: 42 questions in six rounds.
+The **Interview practice run** covers the spoken part of the interview, built from my resume: 46 questions in six rounds.
 
 | Round | What it covers |
 |---|---|
 | Opening and motivation | Tell me about yourself, why leave, why Singapore, why this company, strengths and a weakness |
 | Leading the team | The Modem Section Lead role: priorities, a struggling engineer, leading change, leading former peers, cross-site work, being hands-on |
-| Technical deep dives | The resume lines interviewers dig into: the hardest bug, A/B firmware updates, test design, bootloaders, CAN, BSW, a modem driver, IMS, integrating changes, EN 18031, ISR data sharing, Qualcomm tools, and a walkthrough of the firmware project in this repository |
-| Your career story | Why a general embedded role, mechatronics to software, three companies in five years, five years from now |
+| Technical deep dives | The resume lines interviewers dig into: the hardest bug, A/B firmware updates, test design, bootloaders, CAN, BSW, a modem driver, IMS, integrating changes, EN 18031, ISR data sharing, Qualcomm tools, a walkthrough of the firmware project in this repository, and for storage roles: ramping up on SATA, SAS and NAND, one NVMe read end to end, and the FTL |
+| Your career story | Why a general embedded role, why storage firmware, mechatronics to software, three companies in five years, five years from now |
 | Behavioural (STAR) | Disagreement, mistake, deadline, customer issue, explaining to non-engineers, learning fast, disagreeing with a manager |
 | Singapore and closing | Notice period, work pass, salary, relocation, and the questions to ask them |
 

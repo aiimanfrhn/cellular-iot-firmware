@@ -1350,6 +1350,7 @@ int main(void)
     learn: () => { showView('quiz'); focusQuiz(); },
     problems: () => { selectExercise(ORDER[0]); $('code-editor').focus(); },
     plan: () => showView('plan'),
+    storage: () => { showView('quiz'); openTopic('nand'); focusQuiz(); },
     sandbox: () => { showView('sandbox'); sandbox.focus(); },
     interview: () => { showView('interview'); window.scrollTo({ top: 0 }); },
   };
@@ -1426,7 +1427,8 @@ int main(void)
    * Finishing scores it, adds it to saved.mockHistory and deletes saved.mock. */
   const MOCK_QUESTIONS = 10;
   const MOCK_QUIZ_WEIGHT = 40, MOCK_CODE_WEIGHT = 60;
-  const MOCK_SKIP_TOPIC = 'Networking';   // the test is for embedded roles
+  const MOCK_SKIP_TOPICS = ['Networking', 'Storage and NAND'];   // the test is for general embedded roles
+  const MOCK_SKIP_QUIZ = ['networking', 'nand', 'storage_if'];
   let mockView = 'intro';                 // which part of the panel shows when no test is running
 
   const shuffle = (items) => {
@@ -1438,7 +1440,7 @@ int main(void)
   /* Questions are dealt round-robin across topics so one test covers many. */
   function pickMockQuestions() {
     const byTopic = {};
-    shuffle(QUIZ.filter((q) => q.topic !== 'networking')).forEach((q) => (byTopic[q.topic] ||= []).push(q.id));
+    shuffle(QUIZ.filter((q) => !MOCK_SKIP_QUIZ.includes(q.topic))).forEach((q) => (byTopic[q.topic] ||= []).push(q.id));
     const topics = shuffle(Object.keys(byTopic)), picked = [];
     while (picked.length < MOCK_QUESTIONS && topics.some((t) => byTopic[t].length)) {
       topics.forEach((t) => { if (picked.length < MOCK_QUESTIONS && byTopic[t].length) picked.push(byTopic[t].pop()); });
@@ -1448,7 +1450,7 @@ int main(void)
 
   /* One easier and one harder problem from different topics, unsolved ones first. */
   function pickMockProblems() {
-    const pool = (levels) => shuffle(ORDER.filter((id) => levels.includes(EXERCISES[id].difficulty) && EXERCISES[id].topic !== MOCK_SKIP_TOPIC))
+    const pool = (levels) => shuffle(ORDER.filter((id) => levels.includes(EXERCISES[id].difficulty) && !MOCK_SKIP_TOPICS.includes(EXERCISES[id].topic)))
       .sort((a, b) => Number(isSolved(a)) - Number(isSolved(b)));
     const first = pool(['Easy', 'Medium'])[0];
     const second = pool(['Medium', 'Hard']).find((id) => id !== first && EXERCISES[id].topic !== EXERCISES[first].topic);

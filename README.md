@@ -11,14 +11,14 @@ The project started as a 12-week cellular IoT firmware portfolio plan. Interview
 
 The trainer lives in [`trainer/`](trainer/). Everything runs in the browser: clang compiled to WebAssembly builds and runs your code, so there is nothing to install and your code is not uploaded.
 
-- **42 coding problems** in nine topics: bits and registers, memory and pointers, lists and strings, data and protocols, math and signal processing, networking, platform and hardware, state machines, and find the bug, where the starter code has planted bugs to fix (13 easy, 24 medium, 5 hard). Each problem has a target time, the follow-up questions interviewers ask next, three graded hints and a model solution.
+- **51 coding problems** in ten topics: bits and registers, memory and pointers, lists and strings, data and protocols, math and signal processing, networking, platform and hardware, state machines, storage and NAND, and find the bug, where the starter code has planted bugs to fix (13 easy, 31 medium, 7 hard). Each problem has a target time, the follow-up questions interviewers ask next, three graded hints and a model solution.
 - **Strict checking**: C11 with warnings as errors and undefined-behaviour traps, so a shift by 32 or a signed overflow fails instead of silently working. Compiler errors are marked on the line in the editor.
 - **Mock interview test**: 10 concept questions and 2 coding problems under one clock, with no hints until you submit, then a scorecard, the questions to review and what to study next.
-- **Interview practice run**: 42 spoken questions built from my resume, in six rounds (opening, leadership, technical deep dives, career story, behavioural and Singapore logistics). A run asks one question at a time with a target length; you answer out loud, can record yourself, then check the guide (what they are testing, points to hit, pitfalls, likely follow-ups), rate the answer and keep your own notes. Weak answers come back in the next run.
-- **Study material**: ten study guides with 102 quiz questions on C, pointers, memory, interrupts, RTOS, embedded memory, buses, reliability, reading code ("what does this print?") and networking, plus a one-page learning guide of what to remember and understand.
+- **Interview practice run**: 46 spoken questions built from my resume, in six rounds (opening, leadership, technical deep dives, career story, behavioural and Singapore logistics). A run asks one question at a time with a target length; you answer out loud, can record yourself, then check the guide (what they are testing, points to hit, pitfalls, likely follow-ups), rate the answer and keep your own notes. Weak answers come back in the next run.
+- **Study material**: twelve study guides with 126 quiz questions on C, pointers, memory, interrupts, RTOS, embedded memory, buses, reliability, reading code ("what does this print?"), networking, NAND flash and the FTL, and storage interfaces (SATA, SAS, PCIe, NVMe), plus a one-page learning guide of what to remember and understand.
 - **Smart review**: spaced repetition that brings back missed quiz questions and solved problems just before you would forget them (re-solved from the starter, without touching your saved solution), plus weak topics ranked from your own record and a practice streak.
 - **Installable and offline**: install it as an app on a phone or computer; after the first visit the app and the compiler are cached, so practice works without a connection.
-- **Timed attempts** on single problems, a **C sandbox** with shareable links, a **14-day plan** for network platform roles, light and dark themes, and progress export and import.
+- **Timed attempts** on single problems, a **C sandbox** with shareable links, a **14-day plan** for network platform roles, a **3-week storage firmware track** ([plan](docs/storage-firmware-plan.md)), light and dark themes, and progress export and import.
 
 Run it locally (Node.js 22.12 or later):
 
@@ -48,6 +48,7 @@ The [interview prep plan](docs/interview-prep-plan.md) lays this out week by wee
 |---|---|
 | [`trainer/`](trainer/) | The Embedded C Trainer web app |
 | [`docs/interview-prep-plan.md`](docs/interview-prep-plan.md) | The six-week interview prep plan |
+| [`docs/storage-firmware-plan.md`](docs/storage-firmware-plan.md) | A 3-week track for storage firmware roles: NAND, FTL, SATA, SAS, PCIe and NVMe |
 | [`docs/learning-log.md`](docs/learning-log.md) | A weekly log of progress, scores and weak spots |
 | [`docs/architecture.md`](docs/architecture.md) | How the trainer is built, and notes for the firmware project |
 | [`docs/firmware-project-plan.md`](docs/firmware-project-plan.md) | The follow-on hands-on firmware project plan |
