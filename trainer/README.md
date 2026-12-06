@@ -31,7 +31,7 @@ Hover or tab to any bar, square or point for its exact value, and open *Show as 
 
 The left navigation opens every part of the site. The search box in the top bar (**Ctrl+K**, or **⌘K** on a Mac) finds problems, quiz topics, learning-guide areas, plan days and sections; use the arrow keys and Enter to open one. The bell shows a red dot when Smart review has items due. The button beside the logo collapses the navigation to a rail of icons (each shows its name on hover) and the trainer remembers the choice. On a phone the navigation becomes a scrolling row at the top.
 
-Each study guide is a numbered reading column with an **On this page** list of its sections and the **Worth saying in the interview** tips beside it; on narrower screens the tips follow the text.
+Each study guide has numbered sections (two columns on a wide screen) with an **On this page** list and the **Worth saying in the interview** tips beside it, and ends with **Examples you can run**: four short, complete C programs per topic (48 in all), each showing one idea with syntax-highlighted code, what to notice, and its output behind *Show the output* so you can predict it first. **Open in sandbox and run** loads an example into the C sandbox and runs it, so you can change it and see what happens.
 
 ## Practise: coding problems
 
@@ -166,6 +166,7 @@ Open the local URL shown by Vite. `pnpm build` creates a static production site 
 | `supabase-trainer.js`, `supabase-schema.sql` | Automatic cloud backup to Supabase, no sign-in |
 | `code-editor.js` | The CodeMirror code editor: C highlighting, bracket matching, auto-indent, undo, and the compiler's error marks |
 | `answers.js` | Model answers to every problem's follow-up questions |
+| `examples.js`, `examples/*.js`, `verify-examples.mjs` | Worked examples for each study guide, one file per topic; `node verify-examples.mjs [topic…]` compiles and runs them quickly |
 | `behavioural.js` | Behavioural questions and the STAR frame for the STAR stories page |
 | `tests/`, `playwright.config.js` | Browser tests (Playwright): the main paths, the newer pages, and automated accessibility checks on every page in both themes |
 

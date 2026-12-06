@@ -6,7 +6,8 @@ import { DAY_GUIDES } from './plan-guide.js';
 import { NOTES, NOTES_INTRO } from './notes.js';
 import { HINTS } from './hints.js';
 import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
-import { createEditor } from './code-editor.js';
+import { createEditor, highlightC } from './code-editor.js';
+import { EXAMPLES } from './examples.js';
 import { ANSWERS } from './answers.js';
 import { BEHAVIOURAL, BEHAVIOURAL_INTRO, STAR } from './behavioural.js';
 
@@ -473,14 +474,19 @@ int main(void)
     const guide = GUIDES[set.id];
     $('guide-intro').innerHTML = guide.intro;
     $('guide-sections').innerHTML = guide.sections.map((s, i) => `<section class="guide-section" id="guide-s${i + 1}"><h3><span class="guide-num" aria-hidden="true">${i + 1}</span><span>${s.title}</span></h3>${s.body}</section>`).join('');
+    renderExamples(EXAMPLES[set.id] || []);
+    /* Code blocks scroll sideways, so they must be reachable with the keyboard too. */
+    document.querySelectorAll('#quiz-guide pre').forEach((pre) => { pre.tabIndex = 0; if (!pre.hasAttribute('aria-label')) pre.setAttribute('aria-label', 'Code example (scrolls sideways)'); });
     /* "On this page": one link per section; buttons, so the URL hash (used by share links) is left alone. */
-    $('guide-toc').replaceChildren(...guide.sections.map((s, i) => {
+    const tocItems = guide.sections.map((s, i) => [s.title, `guide-s${i + 1}`]);
+    if ((EXAMPLES[set.id] || []).length) tocItems.push(['Examples you can run', 'guide-examples']);
+    $('guide-toc').replaceChildren(...tocItems.map(([title, target]) => {
       const li = document.createElement('li');
       const link = document.createElement('button');
       link.type = 'button';
       link.className = 'guide-toc-link';
-      link.innerHTML = s.title;
-      link.addEventListener('click', () => $(`guide-s${i + 1}`).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      link.innerHTML = title;
+      link.addEventListener('click', () => $(target).scrollIntoView({ behavior: 'smooth', block: 'start' }));
       li.append(link);
       return li;
     }));
@@ -489,6 +495,37 @@ int main(void)
     $('guide-hint').textContent = `${count} questions on ${set.day === undefined ? 'this topic' : 'today\'s material'} follow.`;
     const finished = quiz.index >= quiz.order.length;
     $('guide-start').textContent = finished ? 'Retake the quiz →' : quiz.index > 0 || quiz.checked ? 'Back to the quiz →' : 'Start the quiz →';
+  }
+
+  /* Worked examples (examples.js) under a guide: highlighted code, what it
+     prints, and a button that runs it in the sandbox. */
+  function renderExamples(list) {
+    $('guide-examples').hidden = !list.length;
+    $('guide-examples-list').replaceChildren(...list.map((ex, i) => {
+      const card = document.createElement('article');
+      card.className = 'example';
+      card.id = `ex-${ex.id}`;
+      card.innerHTML = `<div class="example-head"><span class="example-num">Example ${i + 1}</span><h4></h4></div>
+        <p class="example-explain">${ex.explain}</p>
+        <pre class="example-code"><code>${highlightC(ex.code.replace(/\n$/, ''))}</code></pre>
+        <details class="example-output"><summary>Show the output</summary><pre></pre></details>
+        <div class="example-actions"></div>`;
+      card.querySelector('h4').textContent = ex.title;
+      card.querySelector('.example-output pre').textContent = ex.prints;
+      card.querySelector('.example-actions').append(makeButton('text-button', 'Open in sandbox and run →', () => openExample(ex)));
+      return card;
+    }));
+  }
+  function openExample(ex) {
+    if (sandbox.value !== SANDBOX_STARTER && sandbox.value !== ex.code && sandbox.value.trim()
+      && !confirm('Replace your sandbox code with this example? Download your sandbox code first if you want to keep it.')) return;
+    sandbox.value = ex.code;
+    saved.sandbox = ex.code;
+    $('sandbox-stdin').value = ex.stdin || '';
+    persist();
+    showView('sandbox');
+    window.scrollTo({ top: 0 });
+    runSandbox();
   }
 
   function buildQuizTopics() {

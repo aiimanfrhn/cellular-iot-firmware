@@ -17,8 +17,8 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { cpp } from '@codemirror/lang-cpp';
-import { tags as t } from '@lezer/highlight';
+import { cpp, cppLanguage } from '@codemirror/lang-cpp';
+import { tags as t, highlightCode, classHighlighter } from '@lezer/highlight';
 
 /* Colours for the dark editor, which is dark in both page themes. */
 const highlight = HighlightStyle.define([
@@ -138,4 +138,17 @@ export function createEditor(textarea, { onRun }) {
     markLines(lines) { view.dispatch({ effects: setErrors.of([...lines]) }); },
     get markedLines() { return view.state.field(errorField); },
   };
+}
+
+/* ------------------------------------------------- static highlighting
+ * Read-only C snippets (the study guides' worked examples) get the same
+ * colours as the editor without creating an editor: the C parser tags the
+ * text and each token becomes a <span class="tok-..."> (styles.css). */
+export function highlightC(code) {
+  const esc = (text) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  let html = '';
+  highlightCode(code, cppLanguage.parser.parse(code), classHighlighter,
+    (text, classes) => { html += classes ? `<span class="${classes}">${esc(text)}</span>` : esc(text); },
+    () => { html += '\n'; });
+  return html;
 }

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { BEHAVIOURAL } from '../behavioural.js';
 import { QUIZ } from '../quiz.js';
 import { PROBLEMS } from '../problems.js';
+import { EXAMPLES } from '../examples.js';
 import { fresh, seed, stored } from './helpers.js';
 
 const errors = [];
@@ -128,7 +129,22 @@ test('the study guide lists its sections and jumps to them', async ({ page }) =>
   await page.locator('#quiz-button').click();
   await page.locator('.quiz-topic[data-quiz="c_compiler"]').click();
   const links = page.locator('#guide-toc .guide-toc-link');
-  await expect(links).toHaveCount(await page.locator('#guide-sections .guide-section').count());
+  // one link per section, plus one for the worked examples
+  await expect(links).toHaveCount(await page.locator('#guide-sections .guide-section').count() + 1);
   await links.nth(2).click();
   await expect(page.locator('#guide-s3')).toBeInViewport();
+});
+
+test('study guides show worked examples that run in the sandbox', async ({ page }) => {
+  await fresh(page);
+  await page.locator('#quiz-button').click();
+  await page.locator('.quiz-topic[data-quiz="pointers"]').click();
+  const examples = page.locator('#guide-examples .example');
+  await expect(examples).toHaveCount(EXAMPLES.pointers.length);
+  await expect(page.locator('#guide-toc .guide-toc-link').last()).toHaveText('Examples you can run');
+  const first = EXAMPLES.pointers[0];
+  await expect(examples.first().locator('.example-code')).toContainText(first.code.split(/\r?\n/).find((l) => l.includes('main')).trim());
+  await examples.first().locator('.text-button', { hasText: 'Open in sandbox' }).click();
+  await expect(page.locator('#sandbox-panel')).toBeVisible();
+  await expect(page.locator('#sandbox-output')).toHaveText(first.prints);
 });

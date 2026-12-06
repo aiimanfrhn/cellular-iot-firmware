@@ -19,6 +19,7 @@ import { runChecks, runProgram } from './checks.js';
 import { QUIZ } from './quiz.js';
 import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
 import { ANSWERS } from './answers.js';
+import { verifyExamples } from './verify-examples.mjs';
 
 const target = process.argv[2] ? pathToFileURL(process.argv[2]).href : new URL('./hints.js', import.meta.url).href;
 const { HINTS } = await import(target);
@@ -80,6 +81,13 @@ if (!process.argv[2]) {
   for (const r of rounds) if (!INTERVIEW.some((q) => q.round === r)) { failures++; console.log(`FAIL interview round ${r} has no questions`); }
   if (!INTERVIEW.some((q) => q.id === 'intro') || !INTERVIEW.some((q) => q.id === 'log-questions')) { failures++; console.log('FAIL interview: practice runs need the intro and log-questions questions'); }
   console.log(`ok   ${INTERVIEW.length} interview questions in ${rounds.size} rounds`);
+}
+
+/* Worked examples under the study guides must build and print exactly what they say. */
+if (!process.argv[2]) {
+  const ex = await verifyExamples(compiler);
+  failures += ex.failures;
+  console.log(`ok   ${ex.passed} worked examples build and print what they say`);
 }
 
 /* Model answers: one per follow-up question, in the same order. */
