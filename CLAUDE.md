@@ -108,6 +108,8 @@ All content strings are trusted static HTML: escape `<`, `>` and `&` in code tex
 ## Gotchas
 
 - All behaviour lives in `app.js` (one IIFE, sections marked by banner comments). Views: `dashboard`, `report`, `problem`, `quiz`, `day`, `plan`, `notes`, `cards` (flashcards from `NOTES[].remember`, `saved.cards`), `review`, `mistakes` (mistake notebook, `saved.mistakeNotes`), `mock`, `interview`, `stories`, `sandbox`, `welcome`. A new view needs a panel in `index.html`, an entry in `NAV_FOR_VIEW` and `PAGE_TITLES`, a line in `showView`, and the start-up view list.
+- Loading: `answers.js` and `examples.js` are dynamic imports (`ANSWERS`/`EXAMPLES` start empty; `extrasReady` re-renders the follow-ups and the open guide when they arrive), and `@supabase/supabase-js` is imported only when backup is configured. `vite.config.js` `manualChunks` puts CodeMirror in `editor` and the other content modules in `content`. Keep new heavy, not-needed-at-start content lazy the same way.
+- Editor typing updates `saved` at once but `persist()` and `renderProgress()` run 300 ms after typing stops (`afterTyping`), flushed on `pagehide`/hidden. Don't call `persist()` per keystroke.
 - A new problem needs `ANSWERS[id]` in `answers.js` (one per follow-up) as well as `HINTS[id]`, or `pnpm verify` fails.
 - Rebuild `dist-single` after content changes if you want the offline file current (CI only checks that it builds).
 - localStorage key `embedded-c-trainer-week1-v1` holds all progress. Renaming ids for problems, quiz questions, interview questions or plan items orphans saved progress.

@@ -1,5 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
-
 /* Automatic cloud backup, no sign-in. app.js owns the page and keeps all
    progress in localStorage; this module only copies it to Supabase.
 
@@ -79,7 +77,11 @@ if (root) {
     $('cloud-restore-form').classList.add('hidden');
     message('Cloud backup needs the Supabase environment variables. Progress still saves in this browser.');
   } else {
-    const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    /* The Supabase library loads only when backup is configured, in its own file. */
+    let db = null;
+    const ready = import('@supabase/supabase-js').then(({ createClient }) => {
+      db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    });
     let busy = false;
     let lastAt = null;
     try { lastAt = JSON.parse(read(LAST_KEY) || '{}').at || null; } catch (_) {}
@@ -87,6 +89,7 @@ if (root) {
     const showSaved = () => state(lastAt ? `Saved ${ago(lastAt)}` : 'Not saved yet');
 
     async function backup() {
+      if (!db) return;
       if (busy || !navigator.onLine) { if (!navigator.onLine) state('Offline'); return; }
       const progressText = read(STORAGE_KEY);
       if (!progressText) { showSaved(); return; }   // nothing practised yet
@@ -117,6 +120,7 @@ if (root) {
       if (wanted.length !== 29) { message('A backup code has 24 letters and digits, like ABCD-EFGH-JKLM-NPQR-STUV-WXYZ.', true); return; }
       if (wanted === code) { message('That is this browser\'s own code; its progress is already backed up there.'); return; }
       message('Looking up the backup…');
+      await ready;
       const { data, error } = await db.rpc('trainer_backup_load', { p_code: wanted });
       if (error) { message('Could not load the backup: ' + error.message, true); return; }
       const row = Array.isArray(data) ? data[0] : data;
@@ -138,7 +142,7 @@ if (root) {
     });
 
     showSaved();
-    backup();
+    ready.then(backup);
     setInterval(backup, CHECK_EVERY_MS);
     setInterval(() => { if (!busy && navigator.onLine) showSaved(); }, 60000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') backup(); });

@@ -7,11 +7,16 @@ import { NOTES, NOTES_INTRO } from './notes.js';
 import { HINTS } from './hints.js';
 import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
 import { createEditor, highlightC } from './code-editor.js';
-import { EXAMPLES } from './examples.js';
-import { ANSWERS } from './answers.js';
 import { BEHAVIOURAL, BEHAVIOURAL_INTRO, STAR } from './behavioural.js';
 
 (() => {
+  /* Model answers and worked examples are not needed for the first screen,
+     so they load in the background (their own files) and fill in when ready. */
+  let ANSWERS = {}, EXAMPLES = {};
+  const extrasReady = Promise.all([
+    import('./answers.js').then((m) => { ANSWERS = m.ANSWERS; }),
+    import('./examples.js').then((m) => { EXAMPLES = m.EXAMPLES; }),
+  ]);
   /* Problem data lives in problems.js; the sidebar list, the mobile picker
      and the progress card are all generated from it. */
   const EXERCISES = Object.fromEntries(PROBLEMS.map((p) => [p.id, p]));
@@ -1270,6 +1275,12 @@ int main(void)
     renderHints();
   });
 
+  /* Each follow-up can open a model answer (answers.js), except during a mock test. */
+  function renderFollowups(id) {
+    const answers = inMock(id) ? [] : ANSWERS[id] || [];
+    $('followups').innerHTML = EXERCISES[id].followups.map((q, i) => `<li>${q}${answers[i] ? `<details class="model-answer"><summary>Model answer</summary><div>${answers[i]}</div></details>` : ''}</li>`).join('');
+  }
+
   function selectExercise(id) {
     active = id;
     saved.active = id;
@@ -1287,9 +1298,7 @@ int main(void)
     renderTimer();
     $('exercise-description').textContent = meta.description;
     $('requirements').innerHTML = meta.requirements;
-    /* Each follow-up can open a model answer (answers.js), except during a mock test. */
-    const answers = inMock(id) ? [] : ANSWERS[id] || [];
-    $('followups').innerHTML = meta.followups.map((q, i) => `<li>${q}${answers[i] ? `<details class="model-answer"><summary>Model answer</summary><div>${answers[i]}</div></details>` : ''}</li>`).join('');
+    renderFollowups(id);
     renderHints();
     $('mock-banner').hidden = !inMock(id);
     $('review-banner').hidden = !reviewing(id);
@@ -1309,13 +1318,30 @@ int main(void)
   editor.addEventListener('input', () => clearDiagnostics(editor));
   sandbox.addEventListener('input', () => clearDiagnostics(sandbox));
 
+  /* Typing updates the draft in memory at once; saving to localStorage and
+     redrawing the progress displays wait for a short pause, so each keystroke
+     stays cheap. Anything pending is written straight away when the page is
+     hidden or closed. */
+  let typingTimer = 0;
+  const flushTyping = () => {
+    if (!typingTimer) return;
+    clearTimeout(typingTimer);
+    typingTimer = 0;
+    persist();
+    renderProgress();
+  };
+  const afterTyping = () => { clearTimeout(typingTimer); typingTimer = setTimeout(() => { typingTimer = 0; persist(); renderProgress(); }, 300); };
   editor.addEventListener('input', () => {
     setDraft(active, editor.value);
     saved.lastEdit = new Date().toISOString();
-    persist(); updateLines(); renderProgress();
     $('save-hint').textContent = 'Saved in this browser.';
+    afterTyping();
   });
-  sandbox.addEventListener('input', () => { saved.sandbox = sandbox.value; persist(); updateLines(sandbox); });
+  let sandboxTimer = 0;
+  sandbox.addEventListener('input', () => { saved.sandbox = sandbox.value; clearTimeout(sandboxTimer); sandboxTimer = setTimeout(persist, 300); });
+  const flushAll = () => { flushTyping(); if (sandboxTimer) { clearTimeout(sandboxTimer); sandboxTimer = 0; persist(); } };
+  window.addEventListener('pagehide', flushAll);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
 
   /* -------------------------------------------------------------- dashboard
    * The home view: a greeting, the problem to continue, three headline
@@ -2897,6 +2923,11 @@ int main(void)
   });
 
   /* ------------------------------------------------------------------ start */
+  extrasReady.then(() => {
+    renderFollowups(active);
+    if (quiz && !$('quiz-guide').hidden && GUIDES[quiz.set]) renderGuide(setFor(quiz.set));
+  });
+
   const startView = saved.view;
   seedReview();
   buildProblemList();
@@ -2907,7 +2938,9 @@ int main(void)
   buildFlashcards();
   sandbox.value = saved.sandbox ?? SANDBOX_STARTER;
   updateLines(sandbox);
-  startChecker();
+  /* The compiler worker and its ~28 MB of assets start once the page has
+     drawn, so they do not compete with the page's own files. */
+  (window.requestIdleCallback || ((fn) => setTimeout(fn, 200)))(startChecker, { timeout: 1200 });
   selectExercise(active);
   if (saved.mock && mockLeft() <= 0) finishMock();   // time ran out while the page was closed
   if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview', 'dashboard', 'report', 'stories', 'mistakes', 'cards'].includes(startView)) showView(startView);

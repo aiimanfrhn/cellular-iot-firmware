@@ -45,7 +45,18 @@ function offlineServiceWorker() {
   };
 }
 
+/* Split the editor library and the course content out of the app code, so
+   an app change does not make returning visitors download them again. */
+const CONTENT = ['problems', 'hints', 'quiz', 'guide', 'plan', 'plan-guide', 'notes', 'interview', 'behavioural'];
+function manualChunks(id) {
+  const file = id.split(/[\\/]/).pop().replace(/\.js$/, '');
+  if (/[\\/]node_modules[\\/](@codemirror|@lezer|style-mod|w3c-keyname|crelt)[\\/]/.test(id)) return 'editor';
+  if (!id.includes('node_modules') && CONTENT.includes(file)) return 'content';
+  return undefined;
+}
+
 export default defineConfig({
   worker: { format: 'es' },
+  build: { rollupOptions: { output: { manualChunks } } },
   plugins: [offlineServiceWorker()],
 });
