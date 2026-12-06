@@ -318,6 +318,7 @@ int main(void)
     $('problems-count').textContent = `${solved.length}/${count}`;
     if (saved.view === 'review' && !$('review-panel').hidden) renderReview();
     if (saved.view === 'dashboard') renderDashboard();
+    if (saved.view === 'report') renderReport();
   }
 
   /* ---------------------------------------------------------- training plan
@@ -688,13 +689,14 @@ int main(void)
      ('day', shown in the quiz panel). */
   /* The sidebar item that is highlighted for each view. */
   const NAV_FOR_VIEW = {
-    dashboard: 'dashboard-button', problem: 'problems-button', quiz: 'quiz-button', day: 'plan-button', plan: 'plan-button',
+    dashboard: 'dashboard-button', report: 'report-button', problem: 'problems-button', quiz: 'quiz-button', day: 'plan-button', plan: 'plan-button',
     review: 'review-button', notes: 'notes-button', mock: 'mock-button', interview: 'interview-button', sandbox: 'sandbox-button', welcome: 'welcome-button',
   };
   const PAGE_TITLES = {
     welcome: ['WELCOME', 'Where would you like to start?'],
     sandbox: ['SANDBOX · NOT CHECKED', 'Write and run any C'],
     mock: ['MOCK INTERVIEW · EMBEDDED SOFTWARE', 'Interview prep test'],
+    report: ['PROGRESS REPORT', 'How your preparation is going'],
   };
 
   function showView(next) {
@@ -726,6 +728,8 @@ int main(void)
     $('sandbox-panel').hidden = !inSandbox;
     $('welcome-panel').hidden = !inWelcome;
     $('mock-panel').hidden = !inMockTest;
+    $('report-panel').hidden = next !== 'report';
+    if (next === 'report') renderReport();
     $('exercise-panel').hidden = next !== 'problem';
     renderMock();
     if (PAGE_TITLES[next]) [$('exercise-kicker').textContent, $('exercise-title').textContent] = PAGE_TITLES[next];
@@ -1420,6 +1424,7 @@ int main(void)
     ...NOTES.map((area) => ({ label: area.title, sub: 'Learning guide', text: area.summary || '', go: () => { showView('notes'); requestAnimationFrame(() => $(`notes-${area.id}`).scrollIntoView({ block: 'start' })); } })),
     ...PLAN.map((day, d) => ({ label: `Day ${d + 1}: ${day.title}`, sub: 'Training plan', text: day.goal || '', go: () => openDay(d) })),
     { label: 'Dashboard', sub: 'Section', go: () => showView('dashboard') },
+    { label: 'Progress report', sub: 'Section · charts and CSV export', text: 'graphs statistics stats', go: () => showView('report') },
     { label: 'Smart review', sub: 'Section · spaced repetition', go: () => showView('review') },
     { label: 'Mock interview test', sub: 'Section · timed test', go: () => showView('mock') },
     { label: 'Interview practice run', sub: 'Section · spoken questions', go: () => showView('interview') },
@@ -1484,6 +1489,279 @@ int main(void)
   });
   if (/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelector('.search-keys kbd').textContent = '⌘';
 
+  /* --------------------------------------------------------- progress report
+   * A page of charts built from this browser's record: headline numbers, a
+   * practice calendar, problems solved over time, progress per topic and
+   * difficulty, quiz accuracy per topic, Smart review stages and what falls
+   * due, mock test scores and interview self-ratings. Every chart has a
+   * hover/focus tooltip and a table view. Charts are drawn at the width they
+   * get, so the page redraws on resize. Download CSV exports one row per
+   * problem; Print uses the print stylesheet. */
+  const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const pctOf = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const tipAttr = (value, label) => `data-tip="${esc(value)}" data-tip-label="${esc(label)}" tabindex="0"`;
+  const shortDate = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+  const localDay = (iso) => dayKey(new Date(iso));
+  const SRS_STAGES = [
+    { name: 'Not started', note: 'not answered or solved yet', test: (item) => !item },
+    { name: 'Learning', note: 'comes back in 1 to 3 days', test: (item) => !!item && item.box <= 1 },
+    { name: 'Reviewing', note: 'comes back in 7 to 16 days', test: (item) => !!item && item.box >= 2 && item.box <= 3 },
+    { name: 'Mastered', note: 'comes back in 35 to 90 days', test: (item) => !!item && item.box >= 4 },
+  ];
+  const IV_PARTS = [
+    { id: 'good', name: 'Strong', cls: 'good' },
+    { id: 'ok', name: 'Okay', cls: 'warning' },
+    { id: 'work', name: 'Needs work', cls: 'critical' },
+    { id: 'none', name: 'Not rated yet', cls: 'none' },
+  ];
+
+  function chartCard(cls, title, sub, body, table) {
+    return `<section class="chart-card ${cls}"><div class="chart-head"><h3>${esc(title)}</h3><p>${esc(sub)}</p></div><div class="chart-body">${body}</div>${table ? `<details class="chart-table"><summary>Show as a table</summary>${table}</details>` : ''}</section>`;
+  }
+  function tableHtml(head, rows) {
+    return `<table><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+  const emptyNote = (text) => `<p class="chart-empty">${esc(text)}</p>`;
+
+  /* One row per category: name, a bar on a track, the value. */
+  function hbars(rows) {
+    return `<div class="hbars">${rows.map((r) => `<div class="hbar" ${tipAttr(r.tip, r.label)}><span class="hbar-label">${esc(r.label)}</span><span class="hbar-track"><span class="hbar-fill" style="width:${r.max ? Math.max(r.value ? 2 : 0, (r.value / r.max) * 100) : 0}%"></span></span><span class="hbar-value">${esc(r.valueText)}</span></div>`).join('')}</div>`;
+  }
+
+  /* A tall segmented bar (one whole split into parts) with its legend. */
+  function segmented(parts, total, legendNote = (p) => p.note || '') {
+    const bar = parts.map((p) => {
+      const share = pctOf(p.value, total);
+      if (!p.value) return '';
+      return `<span class="seg ${p.cls}" style="flex:${p.value}" ${tipAttr(`${p.value} · ${share}%`, p.name)} aria-label="${esc(`${p.name}: ${p.value}, ${share}%`)}">${share >= 9 ? `${share}%` : ''}</span>`;
+    }).join('');
+    const legend = parts.map((p) => `<li><span class="swatch ${p.cls}"></span><b>${esc(p.name)}</b><small>${esc(p.value)}${legendNote(p) ? ` · ${esc(legendNote(p))}` : ''}</small></li>`).join('');
+    return `<div class="seg-bar">${bar || '<span class="seg none" style="flex:1"></span>'}</div><ul class="seg-legend">${legend}</ul>`;
+  }
+
+  /* A single-series line (optionally stepped, with an area wash) drawn in px
+     at the card's width. points: [{ x, y, tip, label }]. */
+  function lineChart(points, { width, height = 230, yMax, ticks, yFormat = (v) => String(v), step = false, area = false, endLabel = true }) {
+    const pad = { l: 40, r: 18, t: 14, b: 30 };
+    const w = Math.max(280, Math.floor(width)), iw = w - pad.l - pad.r, ih = height - pad.t - pad.b, n = points.length;
+    const X = (i) => pad.l + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
+    const Y = (v) => pad.t + ih - (v / yMax) * ih;
+    const grid = ticks.map((t) => `<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${Y(t)}" y2="${Y(t)}"/><text class="tick" x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end">${esc(yFormat(t))}</text>`).join('');
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 78))));
+    const xlabels = points.map((p, i) => ((i % every === 0 || i === n - 1) && !(i !== n - 1 && n - 1 - i < every / 2)
+      ? `<text class="tick" x="${X(i)}" y="${height - 8}" text-anchor="${i === 0 && n > 1 ? 'start' : i === n - 1 && n > 1 ? 'end' : 'middle'}">${esc(p.x)}</text>` : '')).join('');
+    let d = '';
+    points.forEach((p, i) => {
+      if (i === 0) d += `M${X(0)},${Y(p.y)}`;
+      else if (step) d += `H${X(i)}V${Y(p.y)}`;
+      else d += `L${X(i)},${Y(p.y)}`;
+    });
+    const wash = area && n > 1 ? `<path class="area" d="${d}V${Y(0)}H${X(0)}Z"/>` : '';
+    const dots = !step || n <= 12 ? points.map((p, i) => `<circle class="dot" cx="${X(i)}" cy="${Y(p.y)}" r="4.5"/>`).join('') : '';
+    const half = n > 1 ? iw / (n - 1) / 2 : iw / 2;
+    const hits = points.map((p, i) => `<g class="pt" ${tipAttr(p.tip, p.label)}><rect class="hit" x="${Math.max(pad.l, X(i) - half)}" y="${pad.t}" width="${Math.min(X(i) + half, w - pad.r) - Math.max(pad.l, X(i) - half)}" height="${ih}"/><line class="guide" x1="${X(i)}" x2="${X(i)}" y1="${pad.t}" y2="${pad.t + ih}"/><circle class="focus-dot" cx="${X(i)}" cy="${Y(p.y)}" r="6"/></g>`).join('');
+    const last = points[n - 1];
+    const label = endLabel && last ? `<text class="end-label" x="${Math.min(X(n - 1), w - pad.r)}" y="${Math.max(12, Y(last.y) - 12)}" text-anchor="end">${esc(yFormat(last.y))}</text>` : '';
+    return `<svg class="line-chart" width="${w}" height="${height}" viewBox="0 0 ${w} ${height}" role="img" aria-label="Line chart; values are in the table below">${grid}<line class="axis" x1="${pad.l}" x2="${w - pad.r}" y1="${Y(0)}" y2="${Y(0)}"/>${wash}<path class="line" d="${d}"/>${dots}${label}${xlabels}${hits}</svg>`;
+  }
+
+  /* Vertical bars for a short run of days. */
+  function columns(items, height = 150) {
+    const top = Math.max(1, ...items.map((i) => i.value));
+    return `<div class="cols" style="height:${height}px">${items.map((i) => `<div class="col${i.today ? ' today' : ''}" ${tipAttr(i.tip, i.label)}><span class="col-wrap"><span class="col-bar${i.value ? '' : ' empty'}" style="height:${i.value ? Math.max(5, (i.value / top) * 100) : 2}%"></span></span><span class="col-x">${esc(i.x)}</span></div>`).join('')}</div>`;
+  }
+
+  /* The practice calendar: weeks as columns, Monday to Sunday as rows. */
+  function heatmap(width) {
+    const weeks = Math.max(12, Math.min(53, Math.floor((width - 34) / 17)));
+    const today = dayKey(), [ty, tm, td] = today.split('-').map(Number), now = new Date(ty, tm - 1, td);
+    const mondayOffset = (now.getDay() + 6) % 7;
+    const start = addDays(today, -mondayOffset - (weeks - 1) * 7);
+    const counts = Object.entries(saved.activity).filter(([d]) => d >= start).map(([, c]) => c);
+    const top = Math.max(1, ...counts), level = (c) => (!c ? 0 : Math.min(4, Math.ceil((c / top) * 4)));
+    let cells = '', months = '', lastMonth = -1;
+    for (let w = 0; w < weeks; w++) {
+      const weekStart = addDays(start, w * 7), m = Number(weekStart.split('-')[1]);
+      months += `<span style="grid-column:${w + 1}">${m !== lastMonth ? esc(new Date(Number(weekStart.slice(0, 4)), m - 1, 1).toLocaleDateString([], { month: 'short' })) : ''}</span>`;
+      lastMonth = m;
+      for (let d = 0; d < 7; d++) {
+        const key = addDays(weekStart, d);
+        if (key > today) { cells += '<span class="cell future"></span>'; continue; }
+        const c = saved.activity[key] || 0;
+        cells += `<span class="cell l${level(c)}${key === today ? ' today' : ''}" ${tipAttr(`${c} practised`, shortDate(key))}></span>`;
+      }
+    }
+    const rows = ['Mon', '', 'Wed', '', 'Fri', '', ''].map((n) => `<span>${n}</span>`).join('');
+    return `<div class="heat" style="--weeks:${weeks}"><div class="heat-months">${months}</div><div class="heat-days">${rows}</div><div class="heat-cells">${cells}</div></div>
+      <div class="heat-legend"><span>Less</span>${[0, 1, 2, 3, 4].map((l) => `<span class="cell l${l}"></span>`).join('')}<span>More</span></div>`;
+  }
+
+  function renderReport() {
+    const panel = $('report-panel');
+    if (panel.hidden) return;
+    const width = Math.max(300, $('report-grid').clientWidth);
+    const half = width >= 900 ? (width - 20) / 2 - 42 : width - 42;
+    const today = dayKey();
+
+    /* Problems */
+    const solvedIds = ORDER.filter(isSolved);
+    const triedIds = ORDER.filter((id) => !isSolved(id) && (saved.results[id] || (saved.code[id] !== undefined && saved.code[id] !== EXERCISES[id].starter)));
+    /* Quiz */
+    const answered = QUIZ.filter((q) => saved.quiz[q.id]);
+    const lastRight = answered.filter((q) => saved.quiz[q.id].last).length;
+    /* Activity */
+    const last30 = Array.from({ length: 30 }, (_, i) => addDays(today, -i));
+    const daysPractised = last30.filter((d) => saved.activity[d]).length;
+    /* Smart review */
+    const srsKeys = [...QUIZ.map((q) => `q:${q.id}`), ...ORDER.map((id) => `p:${id}`)];
+    const mastered = srsKeys.filter((k) => saved.srs[k] && saved.srs[k].box >= 4).length;
+    /* Mock and interview */
+    const mocks = [...saved.mockHistory].reverse();
+    const bestMock = mocks.length ? Math.max(...mocks.map((m) => m.score)) : null;
+    const ivCounts = Object.fromEntries(IV_PARTS.map((p) => [p.id, INTERVIEW.filter((q) => ivRating(q.id) === p.id).length]));
+
+    $('report-intro').textContent = `From this browser's record, as of ${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`;
+    const tiles = [
+      ['Problems solved', `${solvedIds.length}`, `of ${ORDER.length} · ${pctOf(solvedIds.length, ORDER.length)}%`],
+      ['Quiz accuracy', answered.length ? `${pctOf(lastRight, answered.length)}%` : '–', answered.length ? `last answer right on ${lastRight} of ${answered.length} answered` : 'no questions answered yet'],
+      ['Days practised', `${daysPractised}`, `in the last 30 days · streak ${plural(streakDays(), 'day')}`],
+      ['Mastered in review', `${mastered}`, `of ${srsKeys.length} questions and problems`],
+      ['Best mock score', bestMock === null ? '–' : `${bestMock}%`, mocks.length ? `${plural(mocks.length, 'test')} taken` : 'no tests taken yet'],
+      ['Strong interview answers', `${ivCounts.good}`, `of ${INTERVIEW.length} questions`],
+    ];
+    $('report-tiles').innerHTML = tiles.map(([label, value, note]) => `<div class="report-tile"><span>${esc(label)}</span><b>${esc(value)}</b><small>${esc(note)}</small></div>`).join('');
+
+    const cards = [];
+
+    /* 1. Practice calendar */
+    const activeDays = Object.keys(saved.activity).filter((d) => saved.activity[d]).sort();
+    cards.push(chartCard('wide', 'Practice calendar', 'Things practised each day: problems checked, quiz answers and reviews', heatmap(width - 42),
+      tableHtml(['Day', 'Things practised'], activeDays.slice(-60).reverse().map((d) => [shortDate(d), saved.activity[d]]))));
+
+    /* 2. Problems solved over time (cumulative) */
+    const solvedDay = Object.fromEntries(solvedIds.map((id) => [id, localDay(saved.results[id].at)]));
+    if (solvedIds.length) {
+      const first = Object.values(solvedDay).sort()[0];
+      const span = Math.min(90, Math.max(14, daysBetween(first, today) + 1));
+      const startDay = addDays(today, -(span - 1));
+      let running = Object.values(solvedDay).filter((d) => d < startDay).length;
+      const points = Array.from({ length: span }, (_, i) => {
+        const d = addDays(startDay, i), add = Object.values(solvedDay).filter((x) => x === d).length;
+        running += add;
+        return { x: shortDate(d), y: running, tip: `${running} solved${add ? ` · +${add} that day` : ''}`, label: shortDate(d), day: d, add };
+      });
+      const yMax = Math.max(4, Math.ceil(running / 4) * 4);
+      cards.push(chartCard('', 'Problems solved over time', `Running total over the last ${span} days`,
+        lineChart(points, { width: half, yMax, ticks: [0, yMax / 4, yMax / 2, (3 * yMax) / 4, yMax], step: true, area: true }),
+        tableHtml(['Day', 'Solved that day', 'Running total'], points.filter((p) => p.add).reverse().map((p) => [p.label, p.add, p.y]))));
+    } else {
+      cards.push(chartCard('', 'Problems solved over time', 'Running total', emptyNote('Solve a problem and your running total starts here.')));
+    }
+
+    /* 3. Problems by topic */
+    const topicRows = TOPICS.filter((t) => topicIds(t).length).map((t) => {
+      const ids = topicIds(t), s = ids.filter(isSolved).length;
+      return { label: t, value: s, max: ids.length, valueText: `${s}/${ids.length}`, tip: `${s} of ${ids.length} solved · ${pctOf(s, ids.length)}%` };
+    });
+    cards.push(chartCard('', 'Problems by topic', 'Solved out of each topic\'s problems', hbars(topicRows),
+      tableHtml(['Topic', 'Solved', 'Problems', 'Share'], topicRows.map((r) => [r.label, r.value, r.max, `${pctOf(r.value, r.max)}%`]))));
+
+    /* 4. Difficulty, and how solved problems were reached */
+    const diffRows = DIFFICULTIES.map((level) => {
+      const ids = ORDER.filter((id) => EXERCISES[id].difficulty === level), s = ids.filter(isSolved).length;
+      return { label: level, value: s, max: ids.length, valueText: `${s}/${ids.length}`, tip: `${s} of ${ids.length} solved · ${pctOf(s, ids.length)}%` };
+    });
+    const withHelp = solvedIds.filter((id) => (saved.hints[id] || 0) > 0).length;
+    const statusParts = [
+      { name: 'Solved without hints', value: solvedIds.length - withHelp, cls: 'o4' },
+      { name: 'Solved with hints', value: withHelp, cls: 'o3' },
+      { name: 'Tried, not solved', value: triedIds.length, cls: 'o2' },
+      { name: 'Not started', value: ORDER.length - solvedIds.length - triedIds.length, cls: 'o1' },
+    ];
+    cards.push(chartCard('', 'Problems by difficulty', 'Solved out of each level, then where all problems stand',
+      `${hbars(diffRows)}<div class="chart-sub">All ${ORDER.length} problems</div>${segmented(statusParts, ORDER.length, () => '')}`,
+      tableHtml(['Group', 'Problems'], [...diffRows.map((r) => [`${r.label} solved`, `${r.value} of ${r.max}`]), ...statusParts.map((p) => [p.name, p.value])])));
+
+    /* 5. Quiz accuracy by topic */
+    const quizRows = QUIZ_TOPICS.map((t) => {
+      const ids = idsFor(t.id), right = ids.filter(quizCorrect).length, seen = ids.filter((id) => saved.quiz[id]).length;
+      return { label: t.title, value: right, max: ids.length, valueText: `${pctOf(right, ids.length)}%`, tip: `${right} of ${ids.length} answered correctly · ${seen} attempted` };
+    });
+    cards.push(chartCard('', 'Quiz by topic', 'Questions answered correctly at least once, out of each topic', hbars(quizRows),
+      tableHtml(['Topic', 'Correct', 'Questions', 'Share'], quizRows.map((r) => [r.label, r.value, r.max, `${pctOf(r.value, r.max)}%`]))));
+
+    /* 6. Smart review stages and what falls due */
+    const stageParts = SRS_STAGES.map((s, i) => ({ ...s, cls: `o${i + 1}`, value: srsKeys.filter((k) => s.test(saved.srs[k])).length }));
+    const dueDays = Array.from({ length: 14 }, (_, i) => addDays(today, i));
+    const dueCounts = dueDays.map((d, i) => srsKeys.filter((k) => saved.srs[k] && (i === 0 ? saved.srs[k].due <= d : saved.srs[k].due === d)).length);
+    const dueItemsCols = dueDays.map((d, i) => ({ x: i === 0 ? 'Today' : i % 3 === 0 ? shortDate(d) : '', value: dueCounts[i], today: i === 0, tip: `${plural(dueCounts[i], 'item')} due${i === 0 ? ' (including overdue)' : ''}`, label: i === 0 ? 'Today' : shortDate(d) }));
+    cards.push(chartCard('', 'Smart review', 'Where every question and problem sits in spaced repetition, and what comes back over the next 14 days',
+      `${segmented(stageParts, srsKeys.length)}<div class="chart-sub">Due over the next 14 days</div>${columns(dueItemsCols, 130)}`,
+      tableHtml(['Stage or day', 'Items'], [...stageParts.map((p) => [p.name, p.value]), ...dueItemsCols.map((c) => [c.label, c.value])])));
+
+    /* 7. Mock test scores */
+    if (mocks.length) {
+      const points = mocks.map((m) => { const d = shortDate(localDay(m.at)); return { x: d, y: m.score, tip: `${m.score}% · ${m.right ?? '?'} of ${m.questions.length} questions, ${m.problems.filter((id) => m.solved?.[id]).length} of ${m.problems.length} problems`, label: d }; });
+      cards.push(chartCard('', 'Mock test scores', `Your last ${plural(mocks.length, 'test')}, oldest first (score out of 100)`,
+        lineChart(points, { width: half, yMax: 100, ticks: [0, 25, 50, 75, 100], yFormat: (v) => `${v}%` }),
+        tableHtml(['Taken', 'Score', 'Questions right', 'Problems solved'], [...mocks].reverse().map((m) => [shortDate(localDay(m.at)), `${m.score}%`, `${m.right ?? '?'} of ${m.questions.length}`, `${m.problems.filter((id) => m.solved?.[id]).length} of ${m.problems.length}`]))));
+    } else {
+      cards.push(chartCard('', 'Mock test scores', 'Score out of 100 for each test', emptyNote('Take the mock interview test and your scores are charted here.')));
+    }
+
+    /* 8. Interview self-ratings */
+    const ivParts = IV_PARTS.map((p) => ({ ...p, value: ivCounts[p.id] }));
+    const roundRows = INTERVIEW_ROUNDS.map((r) => {
+      const qs = INTERVIEW.filter((q) => q.round === r.id), good = qs.filter((q) => ivRating(q.id) === 'good').length;
+      return { label: r.short || r.title || r.id, value: good, max: qs.length, valueText: `${good}/${qs.length}`, tip: `${good} of ${qs.length} rated strong` };
+    });
+    cards.push(chartCard('', 'Interview answers', 'Your own rating of each spoken answer, then strong answers per round',
+      `${segmented(ivParts, INTERVIEW.length, () => '')}<div class="chart-sub">Rated strong, per round</div>${hbars(roundRows)}`,
+      tableHtml(['Rating or round', 'Answers'], [...ivParts.map((p) => [p.name, p.value]), ...roundRows.map((r) => [`${r.label}: strong`, `${r.value} of ${r.max}`])])));
+
+    $('report-grid').innerHTML = cards.join('');
+  }
+
+  /* One tooltip for every chart mark: [data-tip] holds the value, [data-tip-label] the label. */
+  const chartTip = $('chart-tip');
+  function showTip(mark, x, y) {
+    chartTip.replaceChildren(Object.assign(document.createElement('b'), { textContent: mark.dataset.tip }), Object.assign(document.createElement('span'), { textContent: mark.dataset.tipLabel || '' }));
+    chartTip.hidden = false;
+    const box = $('report-panel').getBoundingClientRect(), tw = chartTip.offsetWidth, th = chartTip.offsetHeight;
+    const left = Math.min(Math.max(8, x - box.left - tw / 2), box.width - tw - 8);
+    const top = y - box.top - th - 14 < 0 ? y - box.top + 18 : y - box.top - th - 14;
+    chartTip.style.left = `${left}px`;
+    chartTip.style.top = `${top}px`;
+  }
+  $('report-panel').addEventListener('pointermove', (e) => {
+    const mark = e.target.closest('[data-tip]');
+    if (mark) showTip(mark, e.clientX, e.clientY); else chartTip.hidden = true;
+  });
+  $('report-panel').addEventListener('pointerleave', () => { chartTip.hidden = true; });
+  $('report-panel').addEventListener('focusin', (e) => {
+    const mark = e.target.closest('[data-tip]');
+    if (!mark) return;
+    const r = mark.getBoundingClientRect();
+    showTip(mark, r.left + r.width / 2, r.top);
+  });
+  $('report-panel').addEventListener('focusout', () => { chartTip.hidden = true; });
+
+  let reportResize = 0;
+  window.addEventListener('resize', () => { clearTimeout(reportResize); reportResize = setTimeout(renderReport, 150); });
+
+  /* One CSV row per problem. */
+  $('report-csv').addEventListener('click', () => {
+    const cell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const rows = [['id', 'title', 'topic', 'difficulty', 'status', 'solved_on', 'hints_opened', 'best_time_seconds', 'target_minutes', 'review_stage', 'next_review']];
+    ORDER.forEach((id) => {
+      const p = EXERCISES[id], r = saved.results[id], s = saved.srs[`p:${id}`];
+      const stage = SRS_STAGES.find((st) => st.test(s));
+      rows.push([id, p.title, p.topic, p.difficulty, problemState(id).text, isSolved(id) && r?.at ? localDay(r.at) : '', saved.hints[id] || 0, saved.best[id] ?? '', p.minutes, stage.name, s ? s.due : '']);
+    });
+    downloadFile(rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n', `embedded-c-trainer-report-${dayKey()}.csv`, 'text/csv');
+  });
+  $('report-print').addEventListener('click', () => window.print());
+
   /* ---------------------------------------------------------------- buttons */
   $('next-button').addEventListener('click', () => {
     const next = nextProblem();
@@ -1516,6 +1794,8 @@ int main(void)
     then();
   };
   $('dashboard-button').addEventListener('click', toggleView('dashboard'));
+  $('report-button').addEventListener('click', toggleView('report'));
+  $('dash-report').addEventListener('click', toggleView('report'));
   $('problems-button').addEventListener('click', () => { selectExercise(active); window.scrollTo({ top: 0 }); });
   $('bell-button').addEventListener('click', toggleView('review'));
   $('dash-see-all').addEventListener('click', toggleView('review'));
@@ -2288,7 +2568,7 @@ int main(void)
   startChecker();
   selectExercise(active);
   if (saved.mock && mockLeft() <= 0) finishMock();   // time ran out while the page was closed
-  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview', 'dashboard'].includes(startView)) showView(startView);
+  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview', 'dashboard', 'report'].includes(startView)) showView(startView);
   else if (startView !== 'problem') showView('dashboard');
   if (firstVisit) showView('welcome');
   openSharedLink();

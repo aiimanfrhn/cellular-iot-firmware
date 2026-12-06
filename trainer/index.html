@@ -49,6 +49,7 @@
       <a class="brand" href="/" aria-label="Embedded C Trainer home"><span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-code"/></svg></span><span class="brand-text"><b>Embedded C</b><span>Trainer</span></span></a>
       <nav class="nav" aria-label="Sections">
         <button class="nav-item" id="dashboard-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-dash"/></svg><span class="nav-label">Dashboard</span></button>
+        <button class="nav-item" id="report-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="nav-label">Progress report</span></button>
         <button class="nav-item" id="problems-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg><span class="nav-label">Problems</span><span class="nav-count" id="problems-count"></span></button>
         <button class="nav-item" id="quiz-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span class="nav-label" id="quiz-button-label">Study and quiz</span><small class="visually-hidden" id="quiz-button-meta"></small></button>
         <button class="nav-item review-button" id="review-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-review"/></svg><span class="nav-label" id="review-button-label">Smart review</span><span class="nav-badge" id="review-badge" hidden></span><small class="visually-hidden" id="review-button-meta"></small></button>
@@ -135,6 +136,7 @@
             <section class="side-card">
               <div class="side-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg> Weekly activity</h2><b class="week-total" id="dash-week-total"></b></div>
               <div class="week-chart" id="dash-week" role="img" aria-label="Practice over the last 7 days"></div>
+              <button class="link-button side-foot" id="dash-report" type="button">Full progress report <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
             </section>
             <section class="progress-card side-card" aria-live="polite">
               <div class="progress-heading"><div><span class="eyebrow">YOUR PROGRESS</span><h2>Problems solved</h2></div><strong id="progress-count">0 / 0</strong></div>
@@ -275,6 +277,15 @@
           <div class="review-weak" id="review-weak"></div>
           <p class="review-note" id="review-weak-empty">Answer a few quiz questions and try a few problems; your weakest topics will show here.</p>
         </section>
+      </article>
+      <article class="report-panel" id="report-panel" hidden>
+        <div class="report-head">
+          <p class="report-intro" id="report-intro">Everything you have practised, from this browser's record.</p>
+          <div class="report-actions"><button class="next-button" id="report-csv" type="button">Download CSV</button><button class="run-button" id="report-print" type="button">Print or save as PDF</button></div>
+        </div>
+        <div class="report-tiles" id="report-tiles"></div>
+        <div class="report-grid" id="report-grid"></div>
+        <div class="chart-tip" id="chart-tip" role="tooltip" hidden></div>
       </article>
       <article class="plan-panel welcome-panel" id="welcome-panel" hidden>
         <p class="plan-intro">Pick what fits you best. Everything runs in your browser, nothing needs installing, and you can switch any time from the sidebar.</p>

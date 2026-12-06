@@ -14,6 +14,20 @@ After the first visit the trainer opens on the **Dashboard**:
 - **Up next** lists what is worth doing now: Smart review items due today, the next unfinished training-plan day, the next quiz topic and the mock test. **Weekly activity** charts how many things you practised on each of the last 7 days.
 - The progress card (with **Export progress** and **Import from file**) and the cloud backup card sit underneath.
 
+## Progress report
+
+**Progress report** in the left navigation (or *Full progress report* under the weekly chart) is a page of charts built from this browser's record:
+
+- Six headline numbers: problems solved, quiz accuracy (last answer right), days practised in the last 30, items mastered in Smart review, best mock score and strong interview answers.
+- A **practice calendar** of up to a year, one square per day.
+- **Problems solved over time**, a running total.
+- **Problems by topic** and **by difficulty**, plus where all problems stand: solved without hints, solved with hints, tried, not started.
+- **Quiz by topic**: questions answered correctly in each study topic.
+- **Smart review**: how many questions and problems are not started, learning, reviewing or mastered, and how many come back on each of the next 14 days.
+- **Mock test scores** over your last tests, and **interview answers** by your own rating and by round.
+
+Hover or tab to any bar, square or point for its exact value, and open *Show as a table* under a chart for the numbers. **Download CSV** saves one row per problem (status, solved date, hints opened, best time, review stage and next review). **Print or save as PDF** prints just the report.
+
 The left navigation opens every part of the site. The search box in the top bar (**Ctrl+K**, or **⌘K** on a Mac) finds problems, quiz topics, learning-guide areas, plan days and sections; use the arrow keys and Enter to open one. The bell shows a red dot when Smart review has items due. On a phone the navigation becomes a scrolling row at the top.
 
 ## Practise: coding problems
