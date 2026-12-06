@@ -59,7 +59,7 @@
     --surface: #111a2d; --surface-soft: #0e1628; --subtle: #19243d; --track: #1d2943;
     --line-soft: #1a253d; --line-strong: #2d3e63;
     --ink-2: #d4dbe9; --ink-3: #b2bccf;
-    --code-ink: #93bfff; --code-bg: #19243d; --code-bg-soft: #0a102099; --mint-soft: #121f39;
+    --code-ink: #93bfff; --code-bg: #1b2846; --code-bg-soft: #0a102099; --mint-soft: #121f39;
     --ok-bg: #34c17214; --ok-line: #34c17259; --ok-tint: #34c17226; --ok-ink: #7ee0a8;
     --bad-bg: #f06b5f14; --bad-line: #f06b5f59; --bad-tint: #f06b5f29; --bad-ink: #ffaba2;
     --warn-bg: #e3a23b12; --warn-line: #e3a23b4d; --warn-tint: #e3a23b24; --warn-ink: #f0c472;
@@ -76,7 +76,7 @@
   --surface: #111a2d; --surface-soft: #0e1628; --subtle: #19243d; --track: #1d2943;
   --line-soft: #1a253d; --line-strong: #2d3e63;
   --ink-2: #d4dbe9; --ink-3: #b2bccf;
-  --code-ink: #93bfff; --code-bg: #19243d; --code-bg-soft: #0a102099; --mint-soft: #121f39;
+  --code-ink: #93bfff; --code-bg: #1b2846; --code-bg-soft: #0a102099; --mint-soft: #121f39;
   --ok-bg: #34c17214; --ok-line: #34c17259; --ok-tint: #34c17226; --ok-ink: #7ee0a8;
   --bad-bg: #f06b5f14; --bad-line: #f06b5f59; --bad-tint: #f06b5f29; --bad-ink: #ffaba2;
   --warn-bg: #e3a23b12; --warn-line: #e3a23b4d; --warn-tint: #e3a23b24; --warn-ink: #f0c472;
@@ -1531,3 +1531,15 @@ footer { font-size: 12px; color: var(--faint); margin: 12px 2px; }
   .chart-table { display: none; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Inline code: a visible chip with tight padding, so a comma or bracket
+   right after it reads as part of the sentence instead of a stray gap. */
+:is(.guide, .quiz-prompt, .quiz-option, .quiz-feedback, .requirements, .hints, .followups, .notes-col, .exercise-description, .iv-guide, .plan-panel, .review-panel, .mock-panel) code:not(pre code) {
+  padding: 0 .3em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--code-bg);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.quiz-prompt pre, .guide pre { background: #0f1b34; }
