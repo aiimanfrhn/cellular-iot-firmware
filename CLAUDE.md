@@ -70,7 +70,7 @@ node make-icons.mjs     # regenerate public/icons/
 
 | File | Role |
 |---|---|
-| `index.html`, `styles.css`, `app.js` | The page and all wired-up behaviour (`app.js` is about 2100 lines and imports the content modules directly) |
+| `index.html`, `styles.css`, `app.js` | The page and all wired-up behaviour (`app.js` is about 2300 lines and imports the content modules directly). Layout: left nav, top bar with search (Ctrl+K), and views switched by `showView(view)`, which sets `body[data-view]`. `dashboard` is the home view (`renderDashboard`); `problem` shows the problem list beside the editor. Colours are CSS tokens on `:root` with light and dark blocks |
 | `problems.js` | `TOPICS`, `PROBLEMS`, `CHECKER_VERSION` |
 | `hints.js` | `HINTS[problemId] = { hints: [3], solution, explain }` |
 | `checks.js`, `compiler-worker.js` | Builds the harness and runs checks/programs; the worker hosts clang |

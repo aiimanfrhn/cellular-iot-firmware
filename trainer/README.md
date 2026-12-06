@@ -2,7 +2,19 @@
 
 A practice site for embedded and firmware software interviews that runs in the browser. Clang, compiled to WebAssembly, builds and checks your C in a background worker, so no server or native toolchain is needed and your code is not uploaded. The first visit downloads about 28 MB of compiler assets; the browser caches them after that.
 
-A first visit opens a welcome page that asks what you are preparing for (learning C, embedded or firmware interviews, network platform roles, storage firmware roles, or just trying C) and opens the matching part of the site. The *New here?* link in the sidebar brings it back.
+A first visit opens a welcome page that asks what you are preparing for (learning C, embedded or firmware interviews, network platform roles, storage firmware roles, or just trying C) and opens the matching part of the site. **Getting started** in the left navigation brings it back.
+
+## The dashboard
+
+After the first visit the trainer opens on the **Dashboard**:
+
+- **Continue learning** shows the problem you last opened, its topic and how much of that topic you have solved, with one button to carry on.
+- Three tiles show problems solved, quiz answers correct and your practice streak.
+- **Learning paths** has a card per problem topic with its difficulty range, problem count, total target time and progress. A card opens the first unsolved problem in that topic.
+- **Up next** lists what is worth doing now: Smart review items due today, the next unfinished training-plan day, the next quiz topic and the mock test. **Weekly activity** charts how many things you practised on each of the last 7 days.
+- The progress card (with **Export progress** and **Import from file**) and the cloud backup card sit underneath.
+
+The left navigation opens every part of the site. The search box in the top bar (**Ctrl+K**, or **⌘K** on a Mac) finds problems, quiz topics, learning-guide areas, plan days and sections; use the arrow keys and Enter to open one. The bell shows a red dot when Smart review has items due. On a phone the navigation becomes a scrolling row at the top.
 
 ## Practise: coding problems
 
@@ -23,7 +35,7 @@ A first visit opens a welcome page that asks what you are preparing for (learnin
 
 Each problem has a difficulty, a target time and the follow-up questions interviewers commonly ask next. The **Find the bug** problems copy a common written-test format: the starter is realistic code that compiles cleanly but has two or three planted bugs (macro pitfalls, sign extension, promotion, off-by-one, wraparound), and the checks pass once every bug is fixed.
 
-1. Pick a problem from the sidebar (or the picker on a phone), edit the C code, and choose **Run checks** (Ctrl+Enter).
+1. Open **Problems** and pick one from the list beside the editor (or the picker on a narrow screen), or open a learning path on the dashboard. Edit the C code and choose **Run checks** (Ctrl+Enter).
 2. Fix compiler errors, failing checks or undefined-behaviour crashes. Lines with errors are marked in the editor's gutter, and each `file.c:line:col` in the output jumps to that spot.
 3. If you are stuck, the **Stuck?** box reveals three hints one at a time, from a nudge to nearly the code, and then a model solution with an explanation that can be loaded into the editor.
 4. Read the follow-up questions and answer them out loud. **Download .c** keeps your solution.
@@ -39,12 +51,12 @@ Each problem has a difficulty, a target time and the follow-up questions intervi
 
 ## Remember: Smart review
 
-**Smart review** (top of the sidebar) is spaced repetition for everything you have practised. Each quiz question you answer and each problem you solve is scheduled to come back just before you would forget it: a clean answer pushes it further out (1, 3, 7, 16, 35, then 90 days), while a wrong answer, a problem solved with hints or the solution, a timed solve over the target, or *I've forgotten this one* brings it back tomorrow. Answering an item early, before it is due, does not move it up.
+**Smart review** (in the left navigation, with a count of items due) is spaced repetition for everything you have practised. Each quiz question you answer and each problem you solve is scheduled to come back just before you would forget it: a clean answer pushes it further out (1, 3, 7, 16, 35, then 90 days), while a wrong answer, a problem solved with hints or the solution, a timed solve over the target, or *I've forgotten this one* brings it back tomorrow. Answering an item early, before it is due, does not move it up.
 
 - **Questions due** are reviewed in rounds of up to 15, most overdue first, in the normal quiz view. Mock test answers count as reviews too.
 - **Problems due** are re-solved from the starter code with no hints. The attempt uses its own draft, so your saved solution is untouched; when the checks pass, the review is recorded and your solution comes back so you can compare the two. *Stop review* leaves without recording anything.
 - **Weak spots** ranks topics from your own record: quiz topics by how many answered questions were right last time, problem topics by solved cleanly, solved with help or not solved yet. Each links to the study guide or a problem to practise.
-- The page also shows today's count, a **practice streak** (also on the progress card) and the last four weeks of activity.
+- The page also shows today's count, a **practice streak** (also on the dashboard) and the last four weeks of activity.
 
 Existing progress is scheduled automatically the first time Smart review runs. The schedule is saved with the rest of your progress, so **Export progress** includes it.
 
@@ -82,8 +94,8 @@ The questions live in `interview.js`. This repository is public, so keep them to
 ## Tools
 
 - The **C sandbox** is a free editor for trying things out: write any C program, give it optional stdin, and choose **Run** to see its output and exit code. It uses the same strict flags as the problems. **Copy share link** puts the code and input into the part of a link after `#`, so nothing is uploaded; whoever opens it sees that code, and their own saved draft is only replaced once they edit it.
-- The **theme** button in the header switches between the system setting, light and dark.
-- **Export progress** in the progress card saves everything to one JSON file, and **Import from file** restores it here or on another computer. Drafts, results, plan ticks, quiz answers, hints, best times, mock test history, the Smart review schedule and sandbox code live in this browser's local storage, so clearing site data removes them.
+- The **theme** button in the top bar switches between the system setting, light and dark.
+- **Export progress** in the progress card on the dashboard saves everything to one JSON file, and **Import from file** restores it here or on another computer. Drafts, results, plan ticks, quiz answers, hints, best times, mock test history, the Smart review schedule and sandbox code live in this browser's local storage, so clearing site data removes them.
 
 ## Run locally
 
@@ -129,7 +141,7 @@ Open the local URL shown by Vite. `pnpm build` creates a static production site 
 
 ## Adding a problem
 
-Problems live in `problems.js`. Each entry has the text shown on the page, a starter (which must compile), a C `prelude` with test helpers, `checks` as `[label, C expression]` pairs, and optional `forbid` rules. The sidebar, picker, progress card and mock test are generated from this list. To include it in the training plan, add its id to a day in `plan.js`. Bump `CHECKER_VERSION` in `problems.js` whenever checks get stricter, so earlier passes have to be re-run.
+Problems live in `problems.js`. Each entry has the text shown on the page, a starter (which must compile), a C `prelude` with test helpers, `checks` as `[label, C expression]` pairs, and optional `forbid` rules. The problem list, picker, dashboard learning paths, progress card, search and mock test are generated from this list. A new topic gets a default icon on the dashboard; give it its own in `TOPIC_ART` in `app.js`. To include it in the training plan, add its id to a day in `plan.js`. Bump `CHECKER_VERSION` in `problems.js` whenever checks get stricter, so earlier passes have to be re-run.
 
 Give the problem an entry in `hints.js` too: three graded hints, a model solution and a short explanation. Then run `pnpm verify`. It uses the real checker in Node and fails if any starter does not compile or already passes, or if any model solution no longer passes its checks. Run it after changing any problem's checks as well; CI runs it on every push. The problem counts, the difficulty split and the topic table in this README and the root README are written by hand, so update them too.
 

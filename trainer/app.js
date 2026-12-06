@@ -315,7 +315,9 @@ int main(void)
     renderPlan();
     renderQuizProgress();
     renderReviewSummary();
+    $('problems-count').textContent = `${solved.length}/${count}`;
     if (saved.view === 'review' && !$('review-panel').hidden) renderReview();
+    if (saved.view === 'dashboard') renderDashboard();
   }
 
   /* ---------------------------------------------------------- training plan
@@ -684,22 +686,35 @@ int main(void)
   /* The workspace shows the open problem, the training plan, the learning
      guide, the concept quiz, the C sandbox, or one plan day's guide and quiz
      ('day', shown in the quiz panel). */
+  /* The sidebar item that is highlighted for each view. */
+  const NAV_FOR_VIEW = {
+    dashboard: 'dashboard-button', problem: 'problems-button', quiz: 'quiz-button', day: 'plan-button', plan: 'plan-button',
+    review: 'review-button', notes: 'notes-button', mock: 'mock-button', interview: 'interview-button', sandbox: 'sandbox-button', welcome: 'welcome-button',
+  };
+  const PAGE_TITLES = {
+    welcome: ['WELCOME', 'Where would you like to start?'],
+    sandbox: ['SANDBOX · NOT CHECKED', 'Write and run any C'],
+    mock: ['MOCK INTERVIEW · EMBEDDED SOFTWARE', 'Interview prep test'],
+  };
+
   function showView(next) {
     const plan = next === 'plan', inQuiz = next === 'quiz', inDay = next === 'day', inNotes = next === 'notes', inSandbox = next === 'sandbox', inWelcome = next === 'welcome', inMockTest = next === 'mock';
-    const inReviewView = next === 'review', inInterview = next === 'interview';
+    const inReviewView = next === 'review', inInterview = next === 'interview', inDashboard = next === 'dashboard';
     saved.view = next;
     persist();
+    document.body.dataset.view = next;
+    Object.values(NAV_FOR_VIEW).forEach((id) => $(id).removeAttribute('aria-current'));
+    if (NAV_FOR_VIEW[next]) $(NAV_FOR_VIEW[next]).setAttribute('aria-current', 'page');
+    $('dashboard-panel').hidden = !inDashboard;
+    $('workspace').hidden = inDashboard;
+    if (inDashboard) renderDashboard();
     $('interview-panel').hidden = !inInterview;
-    $('interview-button').setAttribute('aria-pressed', String(inInterview));
-    $('interview-button-label').textContent = inInterview ? 'Back to the problem' : 'Interview practice run';
     if (inInterview) {
       $('exercise-kicker').textContent = `INTERVIEW PRACTICE · ${INTERVIEW.length} QUESTIONS`;
       $('exercise-title').textContent = 'Answer out loud, then check yourself';
       renderInterview();
     } else stopRecording();
     $('review-panel').hidden = !inReviewView;
-    $('review-button').setAttribute('aria-pressed', String(inReviewView));
-    $('review-button-label').textContent = inReviewView ? 'Back to the problem' : 'Smart review';
     if (inReviewView) {
       $('exercise-kicker').textContent = 'SMART REVIEW · SPACED REPETITION';
       $('exercise-title').textContent = 'What to practise today';
@@ -711,33 +726,13 @@ int main(void)
     $('sandbox-panel').hidden = !inSandbox;
     $('welcome-panel').hidden = !inWelcome;
     $('mock-panel').hidden = !inMockTest;
-    $('exercise-panel').hidden = plan || inQuiz || inDay || inNotes || inSandbox || inWelcome || inMockTest || inReviewView || inInterview;
-    $('mock-button').setAttribute('aria-pressed', String(inMockTest));
-    if (inMockTest) {
-      $('exercise-kicker').textContent = 'MOCK INTERVIEW · EMBEDDED SOFTWARE';
-      $('exercise-title').textContent = 'Interview prep test';
-    }
+    $('exercise-panel').hidden = next !== 'problem';
     renderMock();
-    if (inWelcome) {
-      $('exercise-kicker').textContent = 'WELCOME';
-      $('exercise-title').textContent = 'Where would you like to start?';
-    }
-    $('sandbox-button').setAttribute('aria-pressed', String(inSandbox));
-    $('sandbox-button-label').textContent = inSandbox ? 'Back to the problem' : 'C sandbox';
-    if (inSandbox) {
-      $('exercise-kicker').textContent = 'SANDBOX · NOT CHECKED';
-      $('exercise-title').textContent = 'Write and run any C';
-    }
-    $('notes-button').setAttribute('aria-pressed', String(inNotes));
-    $('notes-button-label').textContent = inNotes ? 'Back to the problem' : 'Learning guide';
+    if (PAGE_TITLES[next]) [$('exercise-kicker').textContent, $('exercise-title').textContent] = PAGE_TITLES[next];
     if (inNotes) {
       $('exercise-kicker').textContent = `LEARNING GUIDE · ${NOTES.length} AREAS`;
       $('exercise-title').textContent = 'What to remember and understand';
     }
-    $('plan-button').setAttribute('aria-pressed', String(plan || inDay));
-    $('plan-button-label').textContent = plan ? 'Back to the problem' : inDay ? 'Back to the training plan' : 'Open the training plan';
-    $('quiz-button').setAttribute('aria-pressed', String(inQuiz));
-    $('quiz-button-label').textContent = inQuiz ? 'Back to the problem' : 'Study guide and quiz';
     if (plan) {
       $('exercise-kicker').textContent = `TRAINING PLAN · ${PLAN.length} DAYS`;
       $('exercise-title').textContent = PLAN_TITLE;
@@ -862,6 +857,11 @@ int main(void)
     const q = dueItems('q').length, p = dueItems('p').length, total = q + p;
     $('review-button-meta').textContent = total ? `${total} due today · ${q} question${q === 1 ? '' : 's'}, ${p} problem${p === 1 ? '' : 's'}` : 'Nothing due · come back tomorrow';
     $('review-button').classList.toggle('has-due', total > 0);
+    $('review-badge').hidden = !total;
+    $('review-badge').textContent = total > 99 ? '99+' : String(total);
+    $('bell-dot').hidden = !total;
+    $('bell-button').setAttribute('aria-label', total ? `Smart review: ${total} due today` : 'Smart review: nothing due today');
+    $('bell-button').title = total ? `${total} due today in Smart review` : 'Nothing due today in Smart review';
     const streak = streakDays();
     $('streak-count').textContent = `${streak} day${streak === 1 ? '' : 's'}`;
   }
@@ -1294,6 +1294,196 @@ int main(void)
   });
   sandbox.addEventListener('input', () => { saved.sandbox = sandbox.value; persist(); updateLines(sandbox); });
 
+  /* -------------------------------------------------------------- dashboard
+   * The home view: a greeting, the problem to continue, three headline
+   * numbers, one card per problem topic, what to do next and the last 7 days
+   * of practice (saved.activity counts things practised per day). */
+  const TOPIC_ART = {
+    'Bits and registers': ['01', '#2563eb'], 'Memory and pointers': ['*p', '#7c3aed'], 'Lists and strings': ['[ ]', '#0891b2'],
+    'Data and protocols': ['{ }', '#059669'], 'Math and signal processing': ['Σ', '#d97706'], Networking: ['IP', '#0284c7'],
+    'Platform and hardware': ['HW', '#475569'], 'State machines': ['FSM', '#db2777'], 'Storage and NAND': ['SSD', '#4f46e5'],
+    'Find the bug': ['BUG', '#dc2626'],
+  };
+  const topicIds = (topic) => ORDER.filter((id) => EXERCISES[id].topic === topic);
+  const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+  const duration = (minutes) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`);
+  const svgIcon = (name) => `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+  function topicMark(topic) {
+    const [text, color] = TOPIC_ART[topic] || [topic.slice(0, 2).toUpperCase(), '#2563eb'];
+    const mark = document.createElement('span');
+    mark.className = 'topic-mark';
+    mark.style.setProperty('--hue', color);
+    mark.textContent = text;
+    mark.setAttribute('aria-hidden', 'true');
+    return mark;
+  }
+
+  function renderDashboard() {
+    const hour = new Date().getHours();
+    const greeting = hour < 5 ? 'Working late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    $('dash-greeting').innerHTML = `${greeting} <span aria-hidden="true">👋</span>`;
+    const solvedCount = ORDER.filter(isSolved).length;
+    const dueQ = dueItems('q').length, dueP = dueItems('p').length, due = dueQ + dueP;
+    $('dash-sub').textContent = solvedCount === 0 && !Object.keys(saved.quiz).length ? 'Pick a learning path below, or start with the first problem.'
+      : due ? `${plural(due, 'review item')} due today. Ready to keep building?` : 'Ready to keep building?';
+
+    /* Continue learning: the open problem and its topic. */
+    const p = EXERCISES[active], ids = topicIds(p.topic), done = ids.filter(isSolved).length, pct = Math.round((done / ids.length) * 100);
+    $('hero-title').textContent = p.topic;
+    $('hero-lesson').textContent = `Current problem: ${p.title}`;
+    $('hero-fill').style.width = `${pct}%`;
+    $('hero-pct').textContent = `${pct}%`;
+    $('hero-meta').textContent = `Problem ${ids.indexOf(active) + 1} of ${ids.length} · ~${p.minutes} min`;
+    $('hero-continue-label').textContent = isSolved(active) ? 'Review problem' : saved.code[active] !== undefined ? 'Continue problem' : 'Start problem';
+
+    /* Headline numbers. */
+    const quizRight = QUIZ.filter((q) => quizCorrect(q.id)).length, streak = streakDays();
+    $('dash-solved').textContent = String(solvedCount);
+    $('dash-solved-label').textContent = `of ${ORDER.length} problems solved`;
+    $('dash-quiz').textContent = String(quizRight);
+    $('dash-quiz-label').textContent = `of ${QUIZ.length} quiz answers correct`;
+    $('dash-streak').textContent = plural(streak, 'day');
+
+    /* One card per topic. */
+    $('dash-paths').replaceChildren(...TOPICS.filter((topic) => topicIds(topic).length).map((topic) => {
+      const tids = topicIds(topic), solved = tids.filter(isSolved).length, share = Math.round((solved / tids.length) * 100);
+      const levels = DIFFICULTIES.filter((level) => tids.some((id) => EXERCISES[id].difficulty === level));
+      const minutes = tids.reduce((sum, id) => sum + EXERCISES[id].minutes, 0);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'path-card';
+      card.innerHTML = `<div class="path-top"><div class="path-text"><b></b><span class="path-level"></span><span class="path-meta">${svgIcon('book')}<span></span></span></div></div>
+        <div class="path-progress"><div class="path-track"><span></span></div><b></b></div>`;
+      card.querySelector('.path-top').prepend(topicMark(topic));
+      card.querySelector('.path-text b').textContent = topic;
+      card.querySelector('.path-level').textContent = levels.length > 1 ? `${levels[0]} to ${levels[levels.length - 1]}` : levels[0];
+      card.querySelector('.path-meta span').textContent = `${plural(tids.length, 'problem')} · ${duration(minutes)}`;
+      card.querySelector('.path-track span').style.width = `${share}%`;
+      card.querySelector('.path-progress b').textContent = `${share}%`;
+      card.setAttribute('aria-label', `${topic}: ${solved} of ${tids.length} problems solved. Open the next one.`);
+      card.addEventListener('click', () => { selectExercise(tids.find((id) => !isSolved(id)) || tids[0]); window.scrollTo({ top: 0 }); });
+      return card;
+    }));
+
+    /* Up next: the few things most worth doing now. */
+    const items = [];
+    if (due) items.push({ icon: 'review', hue: '#d97706', title: 'Smart review', meta: `${plural(dueQ, 'question')} · ${plural(dueP, 'problem')}`, tag: 'Due today', tagClass: 'warn', go: () => showView('review') });
+    const nextDay = PLAN.findIndex((day, d) => dayDone(day, d) < dayTotal(day));
+    if (nextDay >= 0) {
+      const day = PLAN[nextDay];
+      items.push({ icon: 'calendar', hue: '#2563eb', title: `Day ${nextDay + 1}: ${day.title}`, meta: `${dayDone(day, nextDay)} of ${dayTotal(day)} tasks done`, tag: 'Training plan', go: () => showView('plan') });
+    }
+    const topicLeft = QUIZ_TOPICS.find((t) => !idsFor(t.id).every(quizCorrect));
+    if (topicLeft) {
+      const tq = idsFor(topicLeft.id);
+      items.push({ icon: 'book', hue: '#059669', title: `Quiz: ${topicLeft.title}`, meta: `${tq.filter(quizCorrect).length} of ${tq.length} answered correctly`, tag: 'Study guide', go: () => { showView('quiz'); openTopic(topicLeft.id); focusQuiz(); } });
+    }
+    const lastMock = saved.mockHistory[0];
+    items.push({ icon: 'test', hue: '#7c3aed', title: 'Mock interview test', meta: '10 questions · 2 coding problems',
+      tag: saved.mock ? `In progress · ${clock(Math.max(0, mockLeft()))} left` : lastMock ? `Last score ${lastMock.score}%` : 'Not taken yet', tagClass: saved.mock ? 'warn' : '', go: () => showView('mock') });
+    const weak = ivWeak().length;
+    if (weak) items.push({ icon: 'mic', hue: '#db2777', title: 'Interview answers to rework', meta: `${plural(weak, 'answer')} marked “needs work”`, tag: 'Speak it again', go: () => showView('interview') });
+    $('dash-upnext').replaceChildren(...items.slice(0, 4).map((item) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'upnext-item';
+      row.innerHTML = `<span class="upnext-icon">${svgIcon(item.icon)}</span><span class="upnext-text"><b></b><small></small><span class="upnext-tag ${item.tagClass || ''}"></span></span>${svgIcon('chevron')}`;
+      row.querySelector('.upnext-icon').style.setProperty('--hue', item.hue);
+      row.querySelector('b').textContent = item.title;
+      row.querySelector('small').textContent = item.meta;
+      row.querySelector('.upnext-tag').textContent = item.tag;
+      row.addEventListener('click', () => { item.go(); window.scrollTo({ top: 0 }); });
+      return row;
+    }));
+
+    /* The last 7 days, oldest first, today last. */
+    const today = dayKey(), days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+    const counts = days.map((d) => saved.activity[d] || 0), total = counts.reduce((a, b) => a + b, 0);
+    const step = Math.max(1, Math.ceil(Math.max(...counts) / 4)), scale = step * 4;
+    $('dash-week-total').textContent = plural(total, 'activity', 'activities');
+    const axis = [4, 3, 2, 1, 0].map((n) => `<span>${n * step}</span>`).join('');
+    $('dash-week').innerHTML = `<div class="week-axis" aria-hidden="true">${axis}</div><div class="week-bars">${days.map((d, i) => {
+      const [y, m, dd] = d.split('-').map(Number), name = new Date(y, m - 1, dd).toLocaleDateString([], { weekday: 'short' });
+      const h = counts[i] ? Math.max(6, Math.round((counts[i] / scale) * 100)) : 3;
+      return `<div class="week-col${d === today ? ' today' : ''}" title="${name}: ${plural(counts[i], 'thing')} practised"><div class="week-bar-wrap"><span class="week-bar${counts[i] ? '' : ' empty'}" style="height:${h}%"></span></div><span class="week-day">${name}</span></div>`;
+    }).join('')}</div>`;
+    $('dash-week').setAttribute('aria-label', `Practice over the last 7 days: ${days.map((d, i) => `${d}: ${counts[i]}`).join(', ')}`);
+  }
+
+  /* ----------------------------------------------------------------- search
+   * The top-bar search finds problems, quiz topics, learning-guide areas,
+   * plan days and the main sections. Ctrl+K (⌘K on Mac) focuses it. */
+  const SEARCH_ITEMS = [
+    ...ORDER.map((id) => { const p = EXERCISES[id]; return { label: p.title, sub: `Problem · ${p.topic} · ${p.difficulty}`, text: `${p.summary} ${id}`, go: () => selectExercise(id) }; }),
+    ...QUIZ_TOPICS.map((t) => ({ label: t.title, sub: `Study guide and quiz · ${t.summary}`, go: () => { showView('quiz'); openTopic(t.id); focusQuiz(); } })),
+    ...NOTES.map((area) => ({ label: area.title, sub: 'Learning guide', text: area.summary || '', go: () => { showView('notes'); requestAnimationFrame(() => $(`notes-${area.id}`).scrollIntoView({ block: 'start' })); } })),
+    ...PLAN.map((day, d) => ({ label: `Day ${d + 1}: ${day.title}`, sub: 'Training plan', text: day.goal || '', go: () => openDay(d) })),
+    { label: 'Dashboard', sub: 'Section', go: () => showView('dashboard') },
+    { label: 'Smart review', sub: 'Section · spaced repetition', go: () => showView('review') },
+    { label: 'Mock interview test', sub: 'Section · timed test', go: () => showView('mock') },
+    { label: 'Interview practice run', sub: 'Section · spoken questions', go: () => showView('interview') },
+    { label: 'C sandbox', sub: 'Section · run any C', go: () => showView('sandbox') },
+    { label: 'Getting started', sub: 'Section · choose where to start', go: () => showView('welcome') },
+  ].map((item) => ({ ...item, haystack: `${item.label} ${item.sub} ${item.text || ''}`.toLowerCase() }));
+  let searchHits = [], searchIndex = 0;
+  const searchInput = $('search-input'), searchList = $('search-results');
+
+  function closeSearch() {
+    searchList.hidden = true;
+    searchInput.setAttribute('aria-expanded', 'false');
+    searchInput.removeAttribute('aria-activedescendant');
+  }
+  function renderSearch() {
+    const words = searchInput.value.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) { searchHits = []; closeSearch(); return; }
+    const first = words[0];
+    searchHits = SEARCH_ITEMS.filter((item) => words.every((w) => item.haystack.includes(w)))
+      .sort((a, b) => Number(!a.label.toLowerCase().startsWith(first)) - Number(!b.label.toLowerCase().startsWith(first)))
+      .slice(0, 8);
+    searchIndex = Math.min(searchIndex, Math.max(0, searchHits.length - 1));
+    searchList.replaceChildren(...(searchHits.length ? searchHits.map((item, i) => {
+      const li = document.createElement('li');
+      li.id = `search-hit-${i}`;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === searchIndex));
+      li.innerHTML = '<b></b><small></small>';
+      li.querySelector('b').textContent = item.label;
+      li.querySelector('small').textContent = item.sub;
+      li.addEventListener('mousedown', (e) => { e.preventDefault(); pickSearch(i); });
+      return li;
+    }) : [Object.assign(document.createElement('li'), { className: 'search-empty', textContent: 'Nothing found. Try a topic such as pointers, NAND or UART.' })]));
+    searchList.hidden = false;
+    searchInput.setAttribute('aria-expanded', 'true');
+    if (searchHits.length) searchInput.setAttribute('aria-activedescendant', `search-hit-${searchIndex}`);
+    else searchInput.removeAttribute('aria-activedescendant');
+  }
+  function pickSearch(i) {
+    const item = searchHits[i];
+    if (!item) return;
+    searchInput.value = '';
+    closeSearch();
+    searchInput.blur();
+    item.go();
+    window.scrollTo({ top: 0 });
+  }
+  searchInput.addEventListener('input', () => { searchIndex = 0; renderSearch(); });
+  searchInput.addEventListener('focus', renderSearch);
+  searchInput.addEventListener('blur', () => setTimeout(closeSearch, 100));
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!searchHits.length) return;
+      searchIndex = (searchIndex + (e.key === 'ArrowDown' ? 1 : searchHits.length - 1)) % searchHits.length;
+      renderSearch();
+    } else if (e.key === 'Enter') { e.preventDefault(); pickSearch(searchIndex); }
+    else if (e.key === 'Escape') { searchInput.value = ''; closeSearch(); searchInput.blur(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); searchInput.focus(); searchInput.select(); }
+  });
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelector('.search-keys kbd').textContent = '⌘';
+
   /* ---------------------------------------------------------------- buttons */
   $('next-button').addEventListener('click', () => {
     const next = nextProblem();
@@ -1319,13 +1509,18 @@ int main(void)
     editor.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
 
-  /* Each sidebar button opens its view, or returns to the problem when that
-     view is already open. */
+  /* Each sidebar item opens its view and scrolls to the top. */
   const toggleView = (view, then = () => {}) => () => {
-    if (saved.view === view) { selectExercise(active); return; }
     showView(view);
+    window.scrollTo({ top: 0 });
     then();
   };
+  $('dashboard-button').addEventListener('click', toggleView('dashboard'));
+  $('problems-button').addEventListener('click', () => { selectExercise(active); window.scrollTo({ top: 0 }); });
+  $('bell-button').addEventListener('click', toggleView('review'));
+  $('dash-see-all').addEventListener('click', toggleView('review'));
+  $('dash-explore').addEventListener('click', toggleView('quiz', focusQuiz));
+  $('hero-continue').addEventListener('click', () => { selectExercise(active); window.scrollTo({ top: 0 }); $('code-editor').focus({ preventScroll: true }); });
   $('plan-button').addEventListener('click', toggleView('plan'));
   $('quiz-button').addEventListener('click', toggleView('quiz', focusQuiz));
   $('notes-button').addEventListener('click', toggleView('notes', () => window.scrollTo({ top: 0 })));
@@ -1529,7 +1724,6 @@ int main(void)
   function renderMock() {
     renderMockClock();
     const m = saved.mock;
-    $('mock-button-label').textContent = saved.view === 'mock' ? 'Back to the problem' : 'Mock interview test';
     $('mock-intro').hidden = !!m || mockView !== 'intro';
     $('mock-run').hidden = !m;
     $('mock-result').hidden = !!m || mockView !== 'result' || !saved.mockHistory.length;
@@ -2094,7 +2288,8 @@ int main(void)
   startChecker();
   selectExercise(active);
   if (saved.mock && mockLeft() <= 0) finishMock();   // time ran out while the page was closed
-  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview'].includes(startView)) showView(startView);
+  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview', 'dashboard'].includes(startView)) showView(startView);
+  else if (startView !== 'problem') showView('dashboard');
   if (firstVisit) showView('welcome');
   openSharedLink();
 })();

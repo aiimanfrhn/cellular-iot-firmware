@@ -30,7 +30,7 @@ flowchart LR
 
 `app.js` is a single module that owns all page state and behaviour. The workspace shows one view at a time: a problem, the training plan, the study guide and quiz, the learning guide, the mock interview test, the sandbox, or the welcome page. `showView` switches between them and remembers the last one.
 
-The sidebar, the problem picker, the progress card, the quiz topics and the mock test are all generated from the content modules, so adding content never means editing the HTML.
+The dashboard, the problem list and picker, the progress card, the search index, the quiz topics and the mock test are all generated from the content modules, so adding content never means editing the HTML.
 
 ### Compiling and checking
 
