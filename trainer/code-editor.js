@@ -9,7 +9,8 @@
  * across the line; any edit clears the marks because the numbers no longer
  * match the code.
  * ------------------------------------------------------------------------- */
-import { EditorState, Prec, StateEffect, StateField, RangeSet } from '@codemirror/state';import {
+import { EditorState, Prec, StateEffect, StateField, RangeSet } from '@codemirror/state';
+import {
   EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
   drawSelection, Decoration, GutterMarker, gutterLineClass,
 } from '@codemirror/view';
@@ -25,27 +26,27 @@ const highlight = HighlightStyle.define([
   { tag: [t.typeName, t.standard(t.typeName)], color: '#8fd3ff' },
   { tag: [t.string, t.character], color: '#c7e59a' },
   { tag: [t.number, t.bool, t.null], color: '#f6c177' },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: '#7f97a0', fontStyle: 'italic' },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: '#7d8db0', fontStyle: 'italic' },
   { tag: [t.processingInstruction, t.meta], color: '#c3a6ff' },
   { tag: t.macroName, color: '#c3a6ff' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: '#7fe0d6' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: '#93c5fd' },
   { tag: t.escape, color: '#f6c177' },
   { tag: t.invalid, color: '#ff8f80' },
 ]);
 
 const theme = EditorView.theme({
-  '&': { height: '100%', flex: '1', minWidth: '0', color: '#e2efed', backgroundColor: 'transparent', fontSize: 'var(--code-size)' },
+  '&': { height: '100%', flex: '1', minWidth: '0', color: '#e4ecfb', backgroundColor: 'transparent', fontSize: 'var(--code-size)' },
   '&.cm-focused': { outline: 'none' },   // focus is shown on .editor-wrap
   '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: 'var(--code-line)', overflow: 'auto' },
-  '.cm-content': { padding: '14px 0', caretColor: '#7fe0d6' },
+  '.cm-content': { padding: '14px 0', caretColor: '#93c5fd' },
   '.cm-line': { padding: '0 15px' },
-  '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#7fe0d6' },
-  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: '#2b5e64' },
-  '.cm-gutters': { backgroundColor: '#0f2027', color: '#7f97a0', borderRight: '1px solid #294049' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#93c5fd' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: '#2c4a80' },
+  '.cm-gutters': { backgroundColor: '#0c1730', color: '#7d8db0', borderRight: '1px solid #22345a' },
   '.cm-gutter.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 13px', minWidth: '2.2em' },
   '.cm-activeLine': { backgroundColor: '#ffffff08' },
-  '.cm-activeLineGutter': { backgroundColor: '#ffffff0a', color: '#c9dbdf' },
-  '&.cm-focused .cm-matchingBracket': { backgroundColor: '#2f6f6a', outline: '1px solid #4fc4ba' },
+  '.cm-activeLineGutter': { backgroundColor: '#ffffff0a', color: '#cdd8ef' },
+  '&.cm-focused .cm-matchingBracket': { backgroundColor: '#294a85', outline: '1px solid #6ea8ff' },
   '&.cm-focused .cm-nonmatchingBracket': { backgroundColor: '#6a2f2f' },
   /* A line the compiler complained about. */
   '.cm-gutterElement.cm-line-error': { backgroundColor: '#5a2a2a', color: '#ffd3cc', boxShadow: 'inset 3px 0 #f0a59b' },

@@ -6,6 +6,9 @@ import { DAY_GUIDES } from './plan-guide.js';
 import { NOTES, NOTES_INTRO } from './notes.js';
 import { HINTS } from './hints.js';
 import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
+import { createEditor } from './code-editor.js';
+import { ANSWERS } from './answers.js';
+import { BEHAVIOURAL, BEHAVIOURAL_INTRO, STAR } from './behavioural.js';
 
 (() => {
   /* Problem data lives in problems.js; the sidebar list, the mobile picker
@@ -15,7 +18,6 @@ import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
   const KEY = 'embedded-c-trainer-week1-v1';   // unchanged, so existing drafts load
   const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
   const CHECK_TIMEOUT_MS = 30000;              // compile + run budget per check
-  const INDENT = '    ';
   const SANDBOX_FILE = 'sandbox.c';
   const SANDBOX_STARTER = `#include <stdio.h>
 #include <stdint.h>
@@ -31,8 +33,11 @@ int main(void)
 `;
 
   const $ = (id) => document.getElementById(id);
-  const editor = $('code-editor');
-  const sandbox = $('sandbox-editor');
+  /* CodeMirror editors (code-editor.js) that read like a textarea: value,
+     focus(), an 'input' event on the learner's own edits, goTo(), markLines().
+     Ctrl+Enter (⌘+Enter) runs the checks or the sandbox. */
+  const editor = createEditor($('code-editor'), { onRun: () => runCheck() });
+  const sandbox = createEditor($('sandbox-editor'), { onRun: () => runSandbox() });
 
   /* ---------------------------------------------------------------- storage */
   let saved = {};
@@ -47,6 +52,9 @@ int main(void)
   if (!saved.best) saved.best = {};   // fastest timed solve per problem, in seconds
   if (!saved.mockHistory) saved.mockHistory = [];   // finished mock tests, newest first
   if (!saved.srs) saved.srs = {};             // spaced-repetition schedule, see "smart review"
+  if (!saved.mistakeNotes) saved.mistakeNotes = {};   // mistake notebook: key -> { note, done }
+  if (!saved.cards) saved.cards = {};                 // flashcards: card id -> { box, due }
+  if (!saved.stories) saved.stories = {};     // STAR stories for behavioural questions, see "STAR stories"
   if (!saved.activity) saved.activity = {};   // 'YYYY-MM-DD' -> things practised that day
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (_) {} }
 
@@ -203,26 +211,13 @@ int main(void)
      because the line numbers no longer match. */
   const errorLines = new Map();
 
+  /* Refresh the error marks in an editor's gutter (line numbers are drawn by CodeMirror). */
   function updateLines(area = editor) {
-    const n = Math.max(1, area.value.split('\n').length);
-    const marked = errorLines.get(area) || new Set();
-    area.previousElementSibling.innerHTML = Array.from({ length: n }, (_, i) =>
-      marked.has(i + 1) ? `<span class="line-error">${i + 1}</span>` : `<span>${i + 1}</span>`).join('');
+    area.markLines([...(errorLines.get(area) || [])]);
   }
 
   /* Put the caret at line:col in an editor and scroll it into view. */
-  function goToLine(area, line, col = 1) {
-    const lines = area.value.split('\n');
-    const row = Math.min(Math.max(line, 1), lines.length);
-    let offset = 0;
-    for (let i = 0; i < row - 1; i++) offset += lines[i].length + 1;
-    offset += Math.min(Math.max(col - 1, 0), lines[row - 1].length);
-    area.focus();
-    area.setSelectionRange(offset, offset);
-    const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 20;
-    area.scrollTop = Math.max(0, (row - 1) * lineHeight - area.clientHeight / 3);
-    area.closest('.editor-wrap').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
+  const goToLine = (area, line, col = 1) => area.goTo(line, col);
 
   /* Show compiler output in pre, turning each "file:line:col:" that points
      into the learner's file into a link to that spot, and mark those lines
@@ -319,6 +314,9 @@ int main(void)
     if (saved.view === 'review' && !$('review-panel').hidden) renderReview();
     if (saved.view === 'dashboard') renderDashboard();
     if (saved.view === 'report') renderReport();
+    if (saved.view === 'mistakes' && !$('mistakes-panel').hidden) renderMistakes();
+    renderMistakeCount();
+    $('cards-meta').textContent = `${plural(CARDS.filter((c) => cardDue(c.id)).length, 'card')} due`;
   }
 
   /* ---------------------------------------------------------- training plan
@@ -429,9 +427,10 @@ int main(void)
   const GUIDES = { ...GUIDE, ...Object.fromEntries(DAY_GUIDES.map((guide, d) => [daySetId(d), guide])) };
   const MIXED = { id: 'mixed', title: 'Mixed review', summary: 'All topics, shuffled' };
   const REVIEW_SET = { id: 'review', title: 'Smart review: questions due today', summary: 'Questions you missed or have not seen for a while' };
+  const MISTAKE_SET = { id: 'mistakes', title: 'Your mistakes', summary: 'Questions whose last answer was wrong' };
   const QUIZ_SETS = [MIXED, ...QUIZ_TOPICS];   // the concept quiz's topic tabs
   const DAY_SETS = PLAN.map((day, d) => ({ id: daySetId(d), title: day.title, day: d }));
-  const SETS = Object.fromEntries([...QUIZ_SETS, ...DAY_SETS, REVIEW_SET].map((set) => [set.id, set]));
+  const SETS = Object.fromEntries([...QUIZ_SETS, ...DAY_SETS, REVIEW_SET, MISTAKE_SET].map((set) => [set.id, set]));
   const SET_IDS = { [MIXED.id]: QUIZ.map((q) => q.id) };   // question ids per set, in order
   [...QUIZ, ...DAY_QUESTIONS].forEach((q) => (SET_IDS[q.topic] ||= []).push(q.id));
   const setFor = (id) => SETS[id];
@@ -450,7 +449,7 @@ int main(void)
   function startQuiz(setId, order = setId === MIXED.id ? shuffled(idsFor(setId)) : idsFor(setId)) {
     quiz = { set: setId, order, index: 0, selected: null, checked: false, session: {} };
     if (isDaySet(setId)) saved.daySet = setId;
-    else if (setId !== REVIEW_SET.id) saved.quizSet = setId;   // a review batch is rebuilt each time, not reopened
+    else if (setId !== REVIEW_SET.id && setId !== MISTAKE_SET.id) saved.quizSet = setId;   // a review batch is rebuilt each time, not reopened
     persist();
     renderQuiz();
   }
@@ -584,6 +583,8 @@ int main(void)
     const set = setFor(quiz.set);
     if (set.id === REVIEW_SET.id) {
       $('quiz-next-topic').textContent = 'Back to Smart review →';
+    } else if (set.id === MISTAKE_SET.id) {
+      $('quiz-next-topic').textContent = 'Back to your mistakes →';
     } else if (set.day !== undefined) {
       $('quiz-next-topic').textContent = set.day + 1 < PLAN.length ? `Next: Day ${set.day + 2} →` : 'Back to the training plan →';
     } else {
@@ -690,13 +691,16 @@ int main(void)
   /* The sidebar item that is highlighted for each view. */
   const NAV_FOR_VIEW = {
     dashboard: 'dashboard-button', report: 'report-button', problem: 'problems-button', quiz: 'quiz-button', day: 'plan-button', plan: 'plan-button',
-    review: 'review-button', notes: 'notes-button', mock: 'mock-button', interview: 'interview-button', sandbox: 'sandbox-button', welcome: 'welcome-button',
+    review: 'review-button', notes: 'notes-button', mock: 'mock-button', interview: 'interview-button', stories: 'behavioural-button', mistakes: 'mistakes-button', cards: 'cards-button', sandbox: 'sandbox-button', welcome: 'welcome-button',
   };
   const PAGE_TITLES = {
     welcome: ['WELCOME', 'Where would you like to start?'],
     sandbox: ['SANDBOX · NOT CHECKED', 'Write and run any C'],
     mock: ['MOCK INTERVIEW · EMBEDDED SOFTWARE', 'Interview prep test'],
     report: ['PROGRESS REPORT', 'How your preparation is going'],
+    stories: ['BEHAVIOURAL QUESTIONS · STAR STORIES', 'Prepare your stories'],
+    mistakes: ['MISTAKE NOTEBOOK', 'What went wrong, and why'],
+    cards: ['FLASHCARDS · LEARNING GUIDE', 'What to remember'],
   };
 
   function showView(next) {
@@ -729,6 +733,11 @@ int main(void)
     $('welcome-panel').hidden = !inWelcome;
     $('mock-panel').hidden = !inMockTest;
     $('report-panel').hidden = next !== 'report';
+    $('behavioural-panel').hidden = next !== 'stories';
+    $('mistakes-panel').hidden = next !== 'mistakes';
+    if (next === 'mistakes') renderMistakes();
+    $('cards-panel').hidden = next !== 'cards';
+    if (next === 'cards') renderFlashcards();
     if (next === 'report') renderReport();
     $('exercise-panel').hidden = next !== 'problem';
     renderMock();
@@ -1230,7 +1239,9 @@ int main(void)
     renderTimer();
     $('exercise-description').textContent = meta.description;
     $('requirements').innerHTML = meta.requirements;
-    $('followups').innerHTML = meta.followups.map((q) => `<li>${q}</li>`).join('');
+    /* Each follow-up can open a model answer (answers.js), except during a mock test. */
+    const answers = inMock(id) ? [] : ANSWERS[id] || [];
+    $('followups').innerHTML = meta.followups.map((q, i) => `<li>${q}${answers[i] ? `<details class="model-answer"><summary>Model answer</summary><div>${answers[i]}</div></details>` : ''}</li>`).join('');
     renderHints();
     $('mock-banner').hidden = !inMock(id);
     $('review-banner').hidden = !reviewing(id);
@@ -1246,49 +1257,9 @@ int main(void)
   }
 
   /* ----------------------------------------------------------------- editor
-   * execCommand('insertText') keeps the browser's undo history (Ctrl+Z),
-   * which setRangeText wipes. Falls back to setRangeText if unsupported. */
-  function insertText(area, text) {
-    area.focus();
-    if (!document.execCommand('insertText', false, text)) {
-      area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
-      area.dispatchEvent(new Event('input'));
-    }
-  }
-
-  function outdentCurrentLine(area) {
-    const v = area.value, pos = area.selectionStart;
-    const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
-    const spaces = /^ {0,4}/.exec(v.slice(lineStart))[0].length;
-    if (!spaces) return;
-    area.setSelectionRange(lineStart, lineStart + spaces);
-    if (!document.execCommand('delete')) {
-      area.setRangeText('', lineStart, lineStart + spaces, 'start');
-      area.dispatchEvent(new Event('input'));
-    }
-    const back = Math.max(lineStart, pos - spaces);
-    area.setSelectionRange(back, back);
-  }
-
-  /* Code-editor keys for the problem and sandbox editors; Ctrl+Enter runs. */
-  function bindEditorKeys(area, run) {
-    area.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); run(); return; }
-      if (event.key === 'Tab') { event.preventDefault(); if (event.shiftKey) outdentCurrentLine(area); else insertText(area, INDENT); return; }
-      if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
-        // Keep the current indentation; add one level after an opening brace.
-        const v = area.value, pos = area.selectionStart;
-        const line = v.slice(v.lastIndexOf('\n', pos - 1) + 1, pos);
-        const indent = /^\s*/.exec(line)[0] + (/\{\s*$/.test(line) ? INDENT : '');
-        event.preventDefault();
-        insertText(area, '\n' + indent);
-      }
-    });
-    area.addEventListener('scroll', () => { area.previousElementSibling.scrollTop = area.scrollTop; });
-    area.addEventListener('input', () => clearDiagnostics(area));
-  }
-  bindEditorKeys(editor, runCheck);
-  bindEditorKeys(sandbox, runSandbox);
+   * Editing clears the compiler's line marks, because the numbers no longer match. */
+  editor.addEventListener('input', () => clearDiagnostics(editor));
+  sandbox.addEventListener('input', () => clearDiagnostics(sandbox));
 
   editor.addEventListener('input', () => {
     setDraft(active, editor.value);
@@ -1365,7 +1336,7 @@ int main(void)
       card.querySelector('.path-meta span').textContent = `${plural(tids.length, 'problem')} · ${duration(minutes)}`;
       card.querySelector('.path-track span').style.width = `${share}%`;
       card.querySelector('.path-progress b').textContent = `${share}%`;
-      card.setAttribute('aria-label', `${topic}: ${solved} of ${tids.length} problems solved. Open the next one.`);
+      card.title = `${solved} of ${tids.length} solved · opens the next unsolved problem`;
       card.addEventListener('click', () => { selectExercise(tids.find((id) => !isSolved(id)) || tids[0]); window.scrollTo({ top: 0 }); });
       return card;
     }));
@@ -1428,7 +1399,11 @@ int main(void)
     { label: 'Smart review', sub: 'Section · spaced repetition', go: () => showView('review') },
     { label: 'Mock interview test', sub: 'Section · timed test', go: () => showView('mock') },
     { label: 'Interview practice run', sub: 'Section · spoken questions', go: () => showView('interview') },
+    { label: 'STAR stories', sub: 'Section · behavioural questions', text: 'behavioural star situation task action result', go: () => showView('stories') },
+    ...BEHAVIOURAL.map((q) => ({ label: q.question, sub: `STAR story · ${q.group}`, go: () => { showView('stories'); const d = document.querySelector(`details.story[data-story="${q.id}"]`); if (d) { d.open = true; requestAnimationFrame(() => d.scrollIntoView({ block: 'start' })); } } })),
     { label: 'C sandbox', sub: 'Section · run any C', go: () => showView('sandbox') },
+    { label: 'Mistakes', sub: 'Section · mistake notebook', text: 'wrong errors notebook', go: () => showView('mistakes') },
+    { label: 'Flashcards', sub: 'Section · remember drill', text: 'cards memorise recall', go: () => showView('cards') },
     { label: 'Getting started', sub: 'Section · choose where to start', go: () => showView('welcome') },
   ].map((item) => ({ ...item, haystack: `${item.label} ${item.sub} ${item.text || ''}`.toLowerCase() }));
   let searchHits = [], searchIndex = 0;
@@ -1633,6 +1608,9 @@ int main(void)
 
     const cards = [];
 
+    /* 0. This week against last week */
+    cards.push(chartCard('wide', 'This week against last week', 'The last 7 days next to the 7 days before, and your latest mock score next to the previous one', `<div class="compare-row">${compareWeeks()}</div>`));
+
     /* 1. Practice calendar */
     const activeDays = Object.keys(saved.activity).filter((d) => saved.activity[d]).sort();
     cards.push(chartCard('wide', 'Practice calendar', 'Things practised each day: problems checked, quiz answers and reviews', heatmap(width - 42),
@@ -1762,6 +1740,293 @@ int main(void)
   });
   $('report-print').addEventListener('click', () => window.print());
 
+  /* ----------------------------------------------------------- STAR stories
+   * Behavioural questions (behavioural.js). Each question opens to what the
+   * interviewer is checking, tips and pitfalls, and four boxes for the
+   * learner's own story in STAR form, saved as they type:
+   *   saved.stories[id] = { situation, task, action, result, practised }
+   * What the learner types is only ever set as a textarea's value. */
+  const story = (id) => saved.stories[id] || {};
+  const storyParts = (id) => STAR.filter((part) => (story(id)[part.key] || '').trim()).length;
+  const storyReady = (id) => storyParts(id) === STAR.length;
+
+  function updateStory(id, field, value) {
+    const s = { ...story(id), [field]: value };
+    if (!STAR.some((part) => (s[part.key] || '').trim()) && !s.practised) delete saved.stories[id];
+    else saved.stories[id] = s;
+    persist();
+    renderStoriesProgress();
+  }
+  function storyStatus(id) {
+    const n = storyParts(id);
+    if (story(id).practised) return '✓ Practised out loud';
+    if (n === STAR.length) return 'Story written · practise it out loud';
+    return n ? `${n} of ${STAR.length} parts written` : 'Not started';
+  }
+  function storyCard(q) {
+    const details = document.createElement('details');
+    details.className = 'story';
+    details.dataset.story = q.id;
+    details.innerHTML = `<summary><span class="story-question"></span><small class="story-status"></small></summary>
+      <div class="story-body">
+        <p class="story-why"><b>What they are checking:</b> ${q.why}</p>
+        <div class="story-advice">
+          <div><h4>Tips</h4><ul>${q.tips.map((t) => `<li>${t}</li>`).join('')}</ul></div>
+          <div><h4>Avoid</h4><ul>${q.pitfalls.map((t) => `<li>${t}</li>`).join('')}</ul></div>
+        </div>
+        <div class="story-star"></div>
+        <label class="story-practised"><input type="checkbox"> I have practised this answer out loud, in about 2 minutes</label>
+      </div>`;
+    details.querySelector('.story-question').textContent = q.question;
+    const status = details.querySelector('.story-status');
+    const star = details.querySelector('.story-star');
+    STAR.forEach((part) => {
+      const boxId = `story-${q.id}-${part.key}`;
+      const label = document.createElement('label');
+      label.htmlFor = boxId;
+      label.innerHTML = '<b></b> <span></span>';
+      label.querySelector('b').textContent = part.label;
+      label.querySelector('span').textContent = part.prompt;
+      const box = document.createElement('textarea');
+      box.id = boxId;
+      box.rows = 3;
+      box.value = story(q.id)[part.key] || '';
+      box.addEventListener('input', () => { updateStory(q.id, part.key, box.value); status.textContent = storyStatus(q.id); });
+      star.append(label, box);
+    });
+    const practised = details.querySelector('.story-practised input');
+    practised.checked = !!story(q.id).practised;
+    practised.addEventListener('change', () => { updateStory(q.id, 'practised', practised.checked); status.textContent = storyStatus(q.id); });
+    status.textContent = storyStatus(q.id);
+    return details;
+  }
+  function buildStories() {
+    $('behavioural-intro').innerHTML = BEHAVIOURAL_INTRO;
+    const groups = [...new Set(BEHAVIOURAL.map((q) => q.group))];
+    $('behavioural-groups').replaceChildren(...groups.map((group) => {
+      const section = document.createElement('section');
+      section.className = 'story-group';
+      const heading = document.createElement('h3');
+      heading.textContent = group;
+      section.append(heading, ...BEHAVIOURAL.filter((q) => q.group === group).map(storyCard));
+      return section;
+    }));
+    renderStoriesProgress();
+  }
+  function renderStoriesProgress() {
+    const ready = BEHAVIOURAL.filter((q) => storyReady(q.id)).length;
+    const practised = BEHAVIOURAL.filter((q) => story(q.id).practised).length;
+    $('behavioural-progress').textContent = `${ready} of ${BEHAVIOURAL.length} stories written · ${practised} practised out loud. Your notes stay in this browser and are included in Export progress.`;
+    $('behavioural-button-meta').textContent = ready || practised ? `${ready} of ${BEHAVIOURAL.length} stories written` : `${BEHAVIOURAL.length} questions, answered in STAR form`;
+  }
+
+  /* -------------------------------------------------------- mistake notebook
+   * Every quiz question whose last answer was wrong, and every problem whose
+   * checks still fail or that was solved with the model solution open, in one
+   * list with the right answer and a note box for why it went wrong.
+   * saved.mistakeNotes[key] = { note, done } with key 'q:<id>' or 'p:<id>';
+   * done is when it was marked understood, and a newer mistake brings it back. */
+  let mistakeFilter = 'all';
+  const makeButton = (className, text, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = className; b.textContent = text;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  const solutionOpened = (id) => (saved.hints[id] || 0) > HINTS[id].hints.length;
+
+  function mistakeItems() {
+    const quizItems = Object.entries(saved.quiz)
+      .filter(([id, r]) => QUESTIONS[id] && r && r.last === false)
+      .map(([id, r]) => ({ key: `q:${id}`, kind: 'quiz', id, at: r.at || '' }));
+    const problemItems = ORDER
+      .filter((id) => (saved.results[id] && !saved.results[id].passed && !isSolved(id)) || (isSolved(id) && solutionOpened(id)))
+      .map((id) => ({ key: `p:${id}`, kind: 'problem', id, at: saved.results[id]?.at || '', why: isSolved(id) ? 'Solved with the model solution open' : 'Checks still failing' }));
+    return [...quizItems, ...problemItems]
+      .filter((m) => { const n = saved.mistakeNotes[m.key]; return !(n && n.done && n.done >= m.at); })
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  function setMistakeNote(key, patch) {
+    const next = { ...(saved.mistakeNotes[key] || {}), ...patch };
+    if (!next.note && !next.done) delete saved.mistakeNotes[key];
+    else saved.mistakeNotes[key] = next;
+    persist();
+  }
+
+  function renderMistakeCount() {
+    const n = mistakeItems().length;
+    $('mistakes-count').textContent = n ? String(n) : '';
+  }
+
+  function renderMistakes() {
+    const all = mistakeItems();
+    const items = all.filter((m) => mistakeFilter === 'all' || m.kind === mistakeFilter);
+    const quizIds = all.filter((m) => m.kind === 'quiz').map((m) => m.id);
+    document.querySelectorAll('.mistakes-filter .quiz-part').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === mistakeFilter)));
+    $('mistakes-practise').hidden = !quizIds.length;
+    $('mistakes-practise').textContent = `Practise ${plural(quizIds.length, 'question')} again →`;
+    $('mistakes-summary').textContent = all.length
+      ? `${plural(quizIds.length, 'quiz question')} and ${plural(all.length - quizIds.length, 'problem')} to look at again. Write down why each one went wrong, then mark it understood.`
+      : '';
+    $('mistakes-empty').hidden = !!all.length;
+    $('mistakes-list').replaceChildren(...items.map((m) => {
+      const card = document.createElement('article');
+      card.className = `mistake ${m.kind}`;
+      card.dataset.key = m.key;
+      const note = saved.mistakeNotes[m.key]?.note || '';
+      const when = m.at ? dateLabel(m.at) : '';
+      if (m.kind === 'quiz') {
+        const q = QUESTIONS[m.id], set = setFor(q.topic);
+        card.innerHTML = `<div class="mistake-head"><span class="mistake-tag">Quiz · ${esc(set ? set.title : q.topic)}</span><small>${esc(when)}</small></div>
+          <div class="mistake-prompt">${q.prompt}</div>
+          <p class="mistake-answer"><b>Right answer:</b> ${q.options[q.answer]}</p>
+          <p class="mistake-explain">${q.explain}</p>`;
+      } else {
+        const p = EXERCISES[m.id];
+        card.innerHTML = `<div class="mistake-head"><span class="mistake-tag problem">Problem · ${esc(p.topic)}</span><small>${esc(when)}</small></div>
+          <div class="mistake-prompt"><b></b></div>
+          <p class="mistake-answer">${esc(m.why)}.</p>`;
+        card.querySelector('.mistake-prompt b').textContent = p.title;
+      }
+      const label = document.createElement('label');
+      label.className = 'mistake-note';
+      label.innerHTML = '<span>Why it went wrong (your note)</span><textarea rows="2"></textarea>';
+      const box = label.querySelector('textarea');
+      box.value = note;
+      box.placeholder = m.kind === 'quiz' ? 'For example: mixed up integer promotion with the usual arithmetic conversions' : 'For example: forgot the wraparound case when the index reaches the end';
+      box.addEventListener('input', () => setMistakeNote(m.key, { note: box.value }));
+      const actions = document.createElement('div');
+      actions.className = 'mistake-actions';
+      if (m.kind === 'problem') actions.append(makeButton('text-button', 'Open the problem', () => { selectExercise(m.id); window.scrollTo({ top: 0 }); }));
+      actions.append(makeButton('text-button', 'Mark as understood', () => {
+        setMistakeNote(m.key, { done: new Date().toISOString() });
+        renderMistakes();
+        renderMistakeCount();
+      }));
+      card.append(label, actions);
+      return card;
+    }));
+  }
+  document.querySelectorAll('.mistakes-filter .quiz-part').forEach((b) => b.addEventListener('click', () => { mistakeFilter = b.dataset.filter; renderMistakes(); }));
+  $('mistakes-practise').addEventListener('click', () => {
+    const ids = mistakeItems().filter((m) => m.kind === 'quiz').map((m) => m.id);
+    if (!ids.length) return;
+    setPart('quiz', false);
+    startQuiz(MISTAKE_SET.id, ids);
+    showView('quiz');
+    focusQuiz();
+    window.scrollTo({ top: 0 });
+  });
+
+  /* ------------------------------------------------------------- flashcards
+   * One card per "remember" line in the learning guide (notes.js). A line
+   * written as "Label: fact" asks for the fact; otherwise its first code or
+   * bold term is blanked out. Rating a card schedules it like Smart review:
+   * Knew it moves it out (1, 3, 7, 16, 35, 90 days), Didn't know brings it
+   * back later in the session and tomorrow. saved.cards[id] = { box, due }. */
+  const CARD_DAYS = [1, 3, 7, 16, 35, 90];
+  const CARDS = NOTES.flatMap((area) => area.remember.map((html, i) => {
+    const id = `${area.id}-${i}`;
+    const labelled = /^([^<:]{3,60}):\s+([\s\S]+)$/.exec(html);
+    if (labelled) return { id, area, mode: 'Recall the details', front: `<b>${labelled[1]}</b>`, back: labelled[2] };
+    const term = /<(code|b)>([\s\S]*?)<\/\1>/.exec(html);
+    if (term) return { id, area, mode: 'Fill the gap', front: html.replace(term[0], '<span class="cloze">?</span>'), back: html.replace(term[0], `<mark>${term[0]}</mark>`) };
+    const words = html.split(' '), cut = Math.max(3, Math.ceil(words.length * 0.45));
+    return { id, area, mode: 'Finish the sentence', front: `${words.slice(0, cut).join(' ')} …`, back: html };
+  }));
+  const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
+  const cardDue = (id) => !saved.cards[id] || saved.cards[id].due <= dayKey();
+  let deck = null;   // { order: [ids], index, shown, known, again }
+  let cardArea = 'all';
+
+  function buildFlashcards() {
+    const select = $('cards-area');
+    select.replaceChildren(new Option(`All areas (${CARDS.length} cards)`, 'all'), ...NOTES.map((a) => new Option(`${a.title} (${a.remember.length})`, a.id)));
+    select.addEventListener('change', () => { cardArea = select.value; deck = null; renderFlashcards(); });
+  }
+  function startDeck(onlyDue) {
+    const pool = CARDS.filter((c) => cardArea === 'all' || c.area.id === cardArea).filter((c) => !onlyDue || cardDue(c.id));
+    deck = { order: shuffle(pool.map((c) => c.id)).slice(0, 20), index: 0, shown: false, known: 0, again: 0 };
+    renderFlashcards();
+  }
+  function rateCard(knew) {
+    const id = deck.order[deck.index], item = saved.cards[id];
+    const box = knew ? Math.min((item ? item.box + 1 : 1), CARD_DAYS.length - 1) : 0;
+    saved.cards[id] = { box, due: addDays(dayKey(), knew ? CARD_DAYS[box] : 1) };
+    logActivity();
+    persist();
+    if (knew) deck.known++;
+    else { deck.again++; if (deck.order.indexOf(id, deck.index + 1) < 0) deck.order.push(id); }
+    deck.index++;
+    deck.shown = false;
+    renderFlashcards();
+  }
+  function renderFlashcards() {
+    const pool = CARDS.filter((c) => cardArea === 'all' || c.area.id === cardArea);
+    const due = pool.filter((c) => cardDue(c.id)).length, known = pool.filter((c) => saved.cards[c.id] && saved.cards[c.id].box >= 2).length;
+    $('cards-stats').textContent = `${plural(due, 'card')} due · ${known} of ${pool.length} well known (seen 2 or more times in a row)`;
+    $('cards-meta').textContent = `${plural(CARDS.filter((c) => cardDue(c.id)).length, 'card')} due`;
+    const running = deck && deck.index < deck.order.length;
+    $('cards-start').hidden = running;
+    $('cards-start-due').textContent = due ? `Study the ${plural(Math.min(due, 20), 'due card')} →` : 'Nothing due · study anyway →';
+    $('cards-card').hidden = !running;
+    $('cards-done').hidden = !(deck && !running);
+    if (deck && !running) {
+      $('cards-done-text').textContent = deck.order.length ? `Session done: ${deck.known} known, ${deck.again} to see again.` : 'No cards to study in this area right now.';
+      return;
+    }
+    if (!running) return;
+    const card = CARD_BY_ID[deck.order[deck.index]];
+    $('cards-position').textContent = `Card ${deck.index + 1} of ${deck.order.length} · ${card.area.title}`;
+    $('cards-mode').textContent = card.mode;
+    $('cards-front').innerHTML = card.front;
+    $('cards-back').innerHTML = card.back;
+    $('cards-back').hidden = !deck.shown;
+    $('cards-show').hidden = deck.shown;
+    $('cards-rate').hidden = !deck.shown;
+  }
+  $('cards-start-due').addEventListener('click', () => startDeck(CARDS.some((c) => (cardArea === 'all' || c.area.id === cardArea) && cardDue(c.id))));
+  $('cards-start-all').addEventListener('click', () => startDeck(false));
+  $('cards-again').addEventListener('click', () => { deck = null; renderFlashcards(); });
+  $('cards-show').addEventListener('click', () => { deck.shown = true; renderFlashcards(); $('cards-knew').focus(); });
+  $('cards-knew').addEventListener('click', () => rateCard(true));
+  $('cards-missed').addEventListener('click', () => rateCard(false));
+  /* Keys: Space shows the answer, 1 = didn't know, 2 = knew it. */
+  document.addEventListener('keydown', (e) => {
+    if (saved.view !== 'cards' || !deck || deck.index >= deck.order.length || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest('input, textarea, select')) return;
+    if (!deck.shown && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); deck.shown = true; renderFlashcards(); }
+    else if (deck.shown && e.key === '1') { e.preventDefault(); rateCard(false); }
+    else if (deck.shown && e.key === '2') { e.preventDefault(); rateCard(true); }
+  });
+
+  /* ---------------------------------------------------- report: this vs last week
+   * Four side-by-side numbers for the last 7 days against the 7 before, plus
+   * the latest mock score against the previous one. */
+  function compareWeeks() {
+    const today = dayKey(), inRange = (key, from, to) => key >= from && key <= to;
+    const thisFrom = addDays(today, -6), lastFrom = addDays(today, -13), lastTo = addDays(today, -7);
+    const sumActivity = (from, to) => Object.entries(saved.activity).filter(([d]) => inRange(d, from, to)).reduce((n, [, c]) => n + c, 0);
+    const daysActive = (from, to) => Object.entries(saved.activity).filter(([d, c]) => c && inRange(d, from, to)).length;
+    const solvedIn = (from, to) => ORDER.filter((id) => isSolved(id) && saved.results[id]?.at && inRange(localDay(saved.results[id].at), from, to)).length;
+    const quizIn = (from, to) => Object.values(saved.quiz).filter((r) => r && r.at && inRange(localDay(r.at), from, to)).length;
+    const rows = [
+      ['Things practised', sumActivity(thisFrom, today), sumActivity(lastFrom, lastTo)],
+      ['Days practised', daysActive(thisFrom, today), daysActive(lastFrom, lastTo)],
+      ['Problems solved', solvedIn(thisFrom, today), solvedIn(lastFrom, lastTo)],
+      ['Quiz questions answered', quizIn(thisFrom, today), quizIn(lastFrom, lastTo)],
+    ];
+    const mocks = saved.mockHistory;   // newest first
+    if (mocks.length) rows.push(['Mock score', mocks[0].score, mocks.length > 1 ? mocks[1].score : null, '%', 'latest vs previous test']);
+    return rows.map(([label, now, before, unit = '', note = 'last 7 days vs the 7 before']) => {
+      const diff = before === null ? null : now - before;
+      const dir = diff === null || diff === 0 ? 'same' : diff > 0 ? 'up' : 'down';
+      const text = diff === null ? 'first test' : diff === 0 ? 'no change' : `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)}${unit} vs ${before}${unit}`;
+      return `<div class="compare-tile" ${tipAttr(`${now}${unit} now · ${before === null ? '–' : `${before}${unit}`} before`, `${label}: ${note}`)}><span>${esc(label)}</span><b>${esc(`${now}${unit}`)}</b><small class="delta ${dir}">${esc(text)}</small><small class="compare-note">${esc(note)}</small></div>`;
+    }).join('');
+  }
+
   /* ---------------------------------------------------------------- buttons */
   $('next-button').addEventListener('click', () => {
     const next = nextProblem();
@@ -1795,6 +2060,9 @@ int main(void)
   };
   $('dashboard-button').addEventListener('click', toggleView('dashboard'));
   $('report-button').addEventListener('click', toggleView('report'));
+  $('behavioural-button').addEventListener('click', toggleView('stories'));
+  $('mistakes-button').addEventListener('click', toggleView('mistakes'));
+  $('cards-button').addEventListener('click', toggleView('cards'));
   $('dash-report').addEventListener('click', toggleView('report'));
   $('problems-button').addEventListener('click', () => { selectExercise(active); window.scrollTo({ top: 0 }); });
   $('bell-button').addEventListener('click', toggleView('review'));
@@ -1837,6 +2105,7 @@ int main(void)
   $('quiz-next-topic').addEventListener('click', () => {
     const set = setFor(quiz.set);
     if (set.id === REVIEW_SET.id) { showView('review'); window.scrollTo({ top: 0 }); return; }
+    if (set.id === MISTAKE_SET.id) { showView('mistakes'); window.scrollTo({ top: 0 }); return; }
     if (set.day !== undefined) {
       if (set.day + 1 < PLAN.length) openDay(set.day + 1);
       else showView('plan');
@@ -2563,12 +2832,14 @@ int main(void)
   buildPlan();
   buildQuizTopics();
   buildNotes();
+  buildStories();
+  buildFlashcards();
   sandbox.value = saved.sandbox ?? SANDBOX_STARTER;
   updateLines(sandbox);
   startChecker();
   selectExercise(active);
   if (saved.mock && mockLeft() <= 0) finishMock();   // time ran out while the page was closed
-  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview', 'dashboard', 'report'].includes(startView)) showView(startView);
+  if (['plan', 'quiz', 'day', 'notes', 'sandbox', 'welcome', 'mock', 'review', 'interview', 'dashboard', 'report', 'stories', 'mistakes', 'cards'].includes(startView)) showView(startView);
   else if (startView !== 'problem') showView('dashboard');
   if (firstVisit) showView('welcome');
   openSharedLink();

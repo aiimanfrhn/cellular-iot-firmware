@@ -12,13 +12,23 @@
     "build": "clang-wasm-copy-assets public/clang && vite build",
     "build:single": "node build-single.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "verify": "node verify-solutions.mjs"
+    "verify": "node verify-solutions.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-cpp": "6.0.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
     "@live-codes/clang-wasm": "0.3.0",
     "@supabase/supabase-js": "2.118.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
     "vite": "^7.0.0"
   }
 }

@@ -36,12 +36,13 @@ pnpm build              # copies clang assets into public/clang, then vite build
 pnpm build:single       # node build-single.mjs -> dist-single/embedded-c-trainer.html
 pnpm preview            # serve dist/
 pnpm verify             # node verify-solutions.mjs: real-compiler content check (see below)
+pnpm test:e2e           # Playwright browser tests against the production build (run pnpm build first)
 node make-icons.mjs     # regenerate public/icons/
 ```
 
 `dist/`, `dist-single/`, `public/clang/` and `node_modules/` are git-ignored build output. Do not edit them.
 
-**Playwright:** `tests/*.spec.js` and `playwright.config.js` exist, but they **cannot run as committed**. `package.json` has no `@playwright/test` dependency and no `test:e2e` script, even though the config comment says to run `pnpm build` then `pnpm test:e2e`. The specs also expect a CodeMirror editor (`.cm-*` classes) that the page does not use yet (see Gotchas). CI does not run them. Do not report them as passing.
+**Playwright:** `tests/*.spec.js` (main paths, the newer views, and axe-core WCAG 2.1 AA checks on every view in both themes) run against `vite preview` of `dist/`. Locally, `PW_CHANNEL=chrome pnpm test:e2e` uses an installed Chrome instead of downloading Chromium. CI installs Chromium and runs them after `pnpm verify`. The editor is CodeMirror, so tests fill `#code-editor` (the `.cm-content` element) and look for `.cm-*` classes.
 
 ## CI (`.github/workflows/`)
 
@@ -80,7 +81,9 @@ node make-icons.mjs     # regenerate public/icons/
 | `interview.js` | `INTERVIEW_ROUNDS` + `INTERVIEW` (spoken practice run, from the author's public resume) |
 | `verify-solutions.mjs`, `build-single.mjs`, `vite.config.js` + `sw-template.js` | Verify, one-file build, offline service-worker plugin |
 | `supabase-trainer.js`, `supabase-schema.sql`, `.env.example` | Automatic cloud backup, no sign-in (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`): polls the localStorage progress every 5 s and uploads it on change under a per-browser backup code, via the `trainer_backup_save` / `trainer_backup_load` security-definer RPCs. Run the schema file by hand in the Supabase SQL editor after changing it |
-| `ui/*.js`, `code-editor.js`, `answers.js`, `behavioural.js` | **Not imported by `app.js` or `index.html` yet** (see Gotchas) |
+| `code-editor.js` | CodeMirror 6 editor with C highlighting; `createEditor(textarea, { onRun })` returns a textarea-like object (`value`, `focus`, `input` event, `goTo(line, col)`, `markLines(lines)`) |
+| `answers.js` | `ANSWERS[problemId]`: one model answer per follow-up question, same order; shown behind a toggle, hidden in mock tests; `pnpm verify` checks the counts |
+| `behavioural.js` | `STAR` parts and `BEHAVIOURAL` questions for the STAR stories view (`saved.stories`) |
 
 The checker compiles with `-std=c11 -Wall -Wextra -Werror -pedantic` and UBSan in trap mode (`checks.js`, `COMPILE_ARGS`). The learner's `main` is renamed with `#define main learner_demo_main`, and `#line` directives map diagnostics back to the learner's file.
 
@@ -103,7 +106,8 @@ All content strings are trusted static HTML: escape `<`, `>` and `&` in code tex
 
 ## Gotchas
 
-- **Half-finished refactor:** commit `908aaee` added `ui/` modules, `code-editor.js` (which imports `@codemirror/*` and `@lezer/highlight`, none of them installed), `answers.js` (model answers to follow-ups, missing for the 9 storage problems) and `behavioural.js`. The live page still uses `<textarea>` editors and the inline logic in `app.js`. Edit `app.js` for behaviour changes unless you are deliberately finishing that migration. The `answers.js` header claims `pnpm verify` checks it; it does not.
+- All behaviour lives in `app.js` (one IIFE, sections marked by banner comments). Views: `dashboard`, `report`, `problem`, `quiz`, `day`, `plan`, `notes`, `cards` (flashcards from `NOTES[].remember`, `saved.cards`), `review`, `mistakes` (mistake notebook, `saved.mistakeNotes`), `mock`, `interview`, `stories`, `sandbox`, `welcome`. A new view needs a panel in `index.html`, an entry in `NAV_FOR_VIEW` and `PAGE_TITLES`, a line in `showView`, and the start-up view list.
+- A new problem needs `ANSWERS[id]` in `answers.js` (one per follow-up) as well as `HINTS[id]`, or `pnpm verify` fails.
 - Rebuild `dist-single` after content changes if you want the offline file current (CI only checks that it builds).
 - localStorage key `embedded-c-trainer-week1-v1` holds all progress. Renaming ids for problems, quiz questions, interview questions or plan items orphans saved progress.
 - The first compile downloads about 28 MB of clang assets; `pnpm verify` takes a while.

@@ -20,6 +20,7 @@
   <script type="module" src="/supabase-trainer.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <svg class="icon-sprite" aria-hidden="true" focusable="false">
     <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
     <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7.5 3.5 12 8 16.5M16 7.5l4.5 4.5-4.5 4.5M13.6 5l-3.2 14"/></symbol>
@@ -41,22 +42,28 @@
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M8 5.5v13l10.5-6.5z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4.5h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3.5" y="6" width="13" height="14" rx="2"/><path d="M8 3.5h10.5a2 2 0 0 1 2 2V17"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></symbol>
   </svg>
 
   <div class="app">
     <aside class="sidenav">
-      <a class="brand" href="/" aria-label="Embedded C Trainer home"><span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-code"/></svg></span><span class="brand-text"><b>Embedded C</b><span>Trainer</span></span></a>
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-code"/></svg></span><span class="brand-text"><b>Embedded C</b><span>Trainer</span></span></a>
       <nav class="nav" aria-label="Sections">
         <button class="nav-item" id="dashboard-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-dash"/></svg><span class="nav-label">Dashboard</span></button>
         <button class="nav-item" id="report-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="nav-label">Progress report</span></button>
         <button class="nav-item" id="problems-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg><span class="nav-label">Problems</span><span class="nav-count" id="problems-count"></span></button>
         <button class="nav-item" id="quiz-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg><span class="nav-label" id="quiz-button-label">Study and quiz</span><small class="visually-hidden" id="quiz-button-meta"></small></button>
         <button class="nav-item review-button" id="review-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-review"/></svg><span class="nav-label" id="review-button-label">Smart review</span><span class="nav-badge" id="review-badge" hidden></span><small class="visually-hidden" id="review-button-meta"></small></button>
+        <button class="nav-item" id="mistakes-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg><span class="nav-label">Mistakes</span><span class="nav-count" id="mistakes-count"></span></button>
         <button class="nav-item" id="plan-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg><span class="nav-label" id="plan-button-label">Training plan</span><small class="visually-hidden" id="plan-button-meta"></small></button>
         <button class="nav-item" id="notes-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg><span class="nav-label" id="notes-button-label">Learning guide</span></button>
+        <button class="nav-item" id="cards-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-cards"/></svg><span class="nav-label">Flashcards</span><small class="visually-hidden" id="cards-meta"></small></button>
         <button class="nav-item" id="mock-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-test"/></svg><span class="nav-label" id="mock-button-label">Mock test</span><small class="visually-hidden" id="mock-button-meta"></small></button>
         <button class="nav-item" id="interview-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><span class="nav-label" id="interview-button-label">Interview practice</span><small class="visually-hidden" id="interview-button-meta"></small></button>
+        <button class="nav-item" id="behavioural-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg><span class="nav-label">STAR stories</span><small class="visually-hidden" id="behavioural-button-meta"></small></button>
         <button class="nav-item" id="sandbox-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg><span class="nav-label" id="sandbox-button-label">C sandbox</span></button>
         <hr class="nav-divider">
         <button class="nav-item" id="welcome-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-compass"/></svg><span class="nav-label">Getting started</span></button>
@@ -85,7 +92,7 @@
         </div>
       </header>
 
-      <main class="content">
+      <main class="content" id="main-content" tabindex="-1">
         <section class="dashboard" id="dashboard-panel" hidden>
           <div class="dash-main">
             <div class="dash-greet"><h1 id="dash-greeting">Good afternoon <span aria-hidden="true">👋</span></h1><p id="dash-sub">Ready to keep building?</p></div>
@@ -175,7 +182,7 @@
           </div>
         </section>
         <div class="editor-head"><label for="code-editor">Your C code <span>· saved automatically in this browser</span></label><div class="editor-actions"><button class="text-button" id="reset-button" type="button">Reset starter</button><button class="text-button" id="download-button" type="button">Download .c</button></div></div>
-        <div class="editor-wrap"><div class="line-numbers" id="line-numbers" aria-hidden="true">1</div><textarea id="code-editor" aria-label="C source code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+        <div class="editor-wrap"><textarea id="code-editor" aria-label="C source code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
         <div class="run-row"><div class="run-hint" id="save-hint">Edits stay in this browser until you download them.</div><div class="run-actions"><button id="next-button" class="next-button" type="button" hidden>Next problem →</button><button id="run-button" class="run-button" type="button"><span>▶</span> Run checks</button></div></div>
         <section class="result-panel idle" id="result-panel" aria-live="polite"><div class="result-icon" id="result-icon">↳</div><div class="result-content"><b id="result-title">Ready when you are</b><p id="result-message">Run the checks to compile your code and see exactly what passes.</p><ul class="check-list" id="check-list" hidden></ul><pre id="result-output" hidden></pre></div><span id="result-compiler" class="compiler-label"></span></section>
         <section class="program-panel" id="program-panel" aria-live="polite" hidden><div class="program-head"><b>Program output</b><span class="program-meta" id="program-meta"></span></div><pre id="program-output"></pre><p id="program-note" hidden></p></section>
@@ -184,7 +191,7 @@
       <article class="exercise-panel" id="sandbox-panel" hidden>
         <p class="exercise-description">Try out anything in C: test how a pointer cast behaves, print a struct's size, or sketch a ring buffer before you solve the problem. Code here is not checked, only compiled and run, with the same strict C11 rules and undefined-behaviour traps as the problems.</p>
         <div class="editor-head"><label for="sandbox-editor">Sandbox code <span>· saved automatically in this browser</span></label><div class="editor-actions"><button class="text-button" id="sandbox-share" type="button">Copy share link</button><button class="text-button" id="sandbox-reset" type="button">Reset example</button><button class="text-button" id="sandbox-download" type="button">Download .c</button></div></div>
-        <div class="editor-wrap"><div class="line-numbers" id="sandbox-lines" aria-hidden="true">1</div><textarea id="sandbox-editor" aria-label="Sandbox C source code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+        <div class="editor-wrap"><textarea id="sandbox-editor" aria-label="Sandbox C source code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
         <label class="stdin-label" for="sandbox-stdin">Input <span>· stdin, read with scanf, getchar or fgets</span></label>
         <textarea class="stdin-input" id="sandbox-stdin" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Optional: text your program reads from stdin"></textarea>
         <div class="run-row"><div class="run-hint" id="sandbox-hint" aria-live="polite">Shortcut: Ctrl+Enter (⌘+Enter on Mac)</div><button id="sandbox-run" class="run-button" type="button"><span>▶</span> Run</button></div>
@@ -277,6 +284,33 @@
           <div class="review-weak" id="review-weak"></div>
           <p class="review-note" id="review-weak-empty">Answer a few quiz questions and try a few problems; your weakest topics will show here.</p>
         </section>
+      </article>
+      <article class="plan-panel mistakes-panel" id="mistakes-panel" hidden>
+        <p class="plan-intro">Everything that went wrong recently, in one place: quiz questions whose last answer was wrong, and problems whose checks still fail or that you solved with the model solution open. Writing down <b>why</b> it went wrong is what stops it happening again.</p>
+        <div class="mistakes-bar">
+          <div class="quiz-parts mistakes-filter" role="group" aria-label="Show"><button type="button" class="quiz-part" data-filter="all" aria-pressed="true">All</button><button type="button" class="quiz-part" data-filter="quiz" aria-pressed="false">Quiz</button><button type="button" class="quiz-part" data-filter="problem" aria-pressed="false">Problems</button></div>
+          <button class="run-button" id="mistakes-practise" type="button" hidden>Practise again →</button>
+        </div>
+        <p class="review-note" id="mistakes-summary"></p>
+        <section class="review-done" id="mistakes-empty" hidden><span class="review-done-icon" aria-hidden="true">✓</span><p>No mistakes to look at. Wrong quiz answers and failing problems collect here.</p></section>
+        <div class="mistakes-list" id="mistakes-list"></div>
+      </article>
+      <article class="plan-panel cards-panel" id="cards-panel" hidden>
+        <p class="plan-intro">Quick-fire cards from the <b>What to remember</b> lists in the learning guide. Say the answer before you turn the card, then rate yourself honestly: cards you knew come back later, the ones you missed come back tomorrow.</p>
+        <div class="cards-bar"><label class="cards-area-label"><span>Area</span><select id="cards-area"></select></label><span class="review-note" id="cards-stats"></span></div>
+        <div class="cards-start" id="cards-start"><button class="run-button" id="cards-start-due" type="button">Study →</button><button class="next-button" id="cards-start-all" type="button">Shuffle 20 from all cards</button></div>
+        <section class="flashcard" id="cards-card" aria-live="polite" hidden>
+          <div class="flashcard-meta"><span id="cards-position"></span><span class="mistake-tag" id="cards-mode"></span></div>
+          <div class="flashcard-front" id="cards-front"></div>
+          <div class="flashcard-back" id="cards-back" hidden></div>
+          <div class="run-row"><div class="run-hint">Space shows the answer · 1 didn't know · 2 knew it</div><button class="run-button" id="cards-show" type="button">Show the answer</button><div class="cards-rate" id="cards-rate" hidden><button class="next-button" id="cards-missed" type="button">Didn't know</button><button class="run-button" id="cards-knew" type="button">Knew it</button></div></div>
+        </section>
+        <section class="review-done" id="cards-done" hidden><span class="review-done-icon" aria-hidden="true">✓</span><p id="cards-done-text"></p><button class="text-button" id="cards-again" type="button">Study more</button></section>
+      </article>
+      <article class="plan-panel stories-panel" id="behavioural-panel" hidden>
+        <p class="plan-intro" id="behavioural-intro"></p>
+        <p class="stories-progress" id="behavioural-progress"></p>
+        <div id="behavioural-groups"></div>
       </article>
       <article class="report-panel" id="report-panel" hidden>
         <div class="report-head">

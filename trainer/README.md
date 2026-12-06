@@ -21,6 +21,7 @@ After the first visit the trainer opens on the **Dashboard**:
 - Six headline numbers: problems solved, quiz accuracy (last answer right), days practised in the last 30, items mastered in Smart review, best mock score and strong interview answers.
 - A **practice calendar** of up to a year, one square per day.
 - **Problems solved over time**, a running total.
+- **This week against last week**: things practised, days practised, problems solved and quiz questions answered over the last 7 days next to the 7 before, and your latest mock score next to the previous one.
 - **Problems by topic** and **by difficulty**, plus where all problems stand: solved without hints, solved with hints, tried, not started.
 - **Quiz by topic**: questions answered correctly in each study topic.
 - **Smart review**: how many questions and problems are not started, learning, reviewing or mastered, and how many come back on each of the next 14 days.
@@ -52,7 +53,9 @@ Each problem has a difficulty, a target time and the follow-up questions intervi
 1. Open **Problems** and pick one from the list beside the editor (or the picker on a narrow screen), or open a learning path on the dashboard. Edit the C code and choose **Run checks** (Ctrl+Enter).
 2. Fix compiler errors, failing checks or undefined-behaviour crashes. Lines with errors are marked in the editor's gutter, and each `file.c:line:col` in the output jumps to that spot.
 3. If you are stuck, the **Stuck?** box reveals three hints one at a time, from a nudge to nearly the code, and then a model solution with an explanation that can be loaded into the editor.
-4. Read the follow-up questions and answer them out loud. **Download .c** keeps your solution.
+4. Read the follow-up questions and answer them out loud, then open **Model answer** under each one to compare. **Download .c** keeps your solution.
+
+The editor highlights C, matches brackets, keeps your indentation and has full undo (Ctrl+Z). Tab indents; press Escape first if you want Tab to move focus out of the editor.
 
 **Start timed attempt** turns a problem into a mini interview: it counts down from the target time, hides the hints, and records your time when the checks pass. The best time shows next to the target.
 
@@ -62,6 +65,11 @@ Each problem has a difficulty, a target time and the follow-up questions intervi
 - The **Learning guide** sums everything up in 13 areas, each split into *what to remember* (facts, numbers and syntax to know by heart) and *what to understand* (ideas to explain in your own words), with links to the matching guides, quizzes and plan days.
 - The **storage firmware track** ([`docs/storage-firmware-plan.md`](../docs/storage-firmware-plan.md)) is a 3-week plan for SSD, flash-controller and other storage roles that ask for SATA, SAS, PCIe or NAND. It orders the *NAND flash and FTL* and *Storage interfaces* guides, the *Storage and NAND* problems and the matching interview questions, and adds hands-on work with real Linux tools. The welcome page's *storage firmware roles* path opens it at the NAND guide.
 - The **14-day training plan** orders the problems for network platform software roles, such as C developers on switches, routers and access points. It adds study questions on networking, Linux, concurrency, debugging and behavioural interviews, and each day has its own study guide and 5-question quiz.
+
+## Remember: flashcards and the mistake notebook
+
+- **Flashcards** turn the 105 *What to remember* lines of the learning guide into quick cards: a line written as "label: fact" asks for the fact, otherwise its key term is blanked out. Say the answer, press Space to turn the card, then **1** (didn't know) or **2** (knew it). Known cards come back after 1, 3, 7, 16, 35 and 90 days; missed ones come back later in the session and tomorrow. Pick one learning-guide area or study across all of them.
+- **Mistakes** collects every quiz question whose last answer was wrong, with the right answer and the explanation, and every problem whose checks still fail or that you solved with the model solution open. Write down why each one went wrong, mark it understood when it has sunk in (a new mistake brings it back), or practise all the wrong questions again in one go. The count shows in the left navigation.
 
 ## Remember: Smart review
 
@@ -105,6 +113,10 @@ The **Interview practice run** covers the spoken part of the interview, built fr
 
 The questions live in `interview.js`. This repository is public, so keep them to what is on the public resume: no customer data, chipset part numbers, internal ticket ids or anything confidential about an employer. Write private specifics in the notes, which stay in your browser.
 
+## Rehearse: STAR stories
+
+**STAR stories** has the classic behavioural questions (hardest bug, a conflict, a mistake you made, why this company…), grouped by what they test. Each opens to what the interviewer is checking, tips and pitfalls, and four boxes for your own story in STAR form: Situation, Task, Action, Result. Tick *practised out loud* once you can tell it in about two minutes. Stories are saved in this browser and included in Export progress.
+
 ## Tools
 
 - The **C sandbox** is a free editor for trying things out: write any C program, give it optional stdin, and choose **Run** to see its output and exit code. It uses the same strict flags as the problems. **Copy share link** puts the code and input into the part of a link after `#`, so nothing is uploaded; whoever opens it sees that code, and their own saved draft is only replaced once they edit it.
@@ -120,7 +132,7 @@ pnpm install
 pnpm dev
 ```
 
-Open the local URL shown by Vite. `pnpm build` creates a static production site in `dist/`, and `pnpm verify` checks the content (see [Adding a problem](#adding-a-problem)), including the shape of every interview question. GitHub Actions runs both builds and `pnpm verify` on every push and pull request (`.github/workflows/trainer.yml`).
+Open the local URL shown by Vite. `pnpm build` creates a static production site in `dist/`, and `pnpm verify` checks the content (see [Adding a problem](#adding-a-problem)), including the shape of every interview question. `pnpm test:e2e` runs the Playwright browser tests against that build (run `pnpm build` first; `PW_CHANNEL=chrome pnpm test:e2e` uses your installed Chrome instead of downloading a browser). GitHub Actions runs both builds, `pnpm verify` and the browser tests on every push and pull request (`.github/workflows/trainer.yml`).
 
 ### One-file version for offline study
 
@@ -150,14 +162,16 @@ Open the local URL shown by Vite. `pnpm build` creates a static production site 
 | `sw-template.js`, `vite.config.js` | The offline service worker and the build plugin that writes `dist/sw.js` |
 | `public/manifest.webmanifest`, `public/icons/`, `make-icons.mjs` | The installable-app manifest, its icons, and the script that draws them |
 | `supabase-trainer.js`, `supabase-schema.sql` | Automatic cloud backup to Supabase, no sign-in |
-| `ui/`, `code-editor.js`, `answers.js`, `behavioural.js` | View modules split out of `app.js`, a CodeMirror editor, model answers to the follow-up questions and behavioural questions. They are not wired into the page yet: `app.js` does not import them, and the CodeMirror packages are not dependencies |
-| `tests/`, `playwright.config.js` | Browser tests for Playwright, written against that CodeMirror editor. `@playwright/test` and the `test:e2e` script the config mentions are not in `package.json` yet, and CI does not run them |
+| `code-editor.js` | The CodeMirror code editor: C highlighting, bracket matching, auto-indent, undo, and the compiler's error marks |
+| `answers.js` | Model answers to every problem's follow-up questions |
+| `behavioural.js` | Behavioural questions and the STAR frame for the STAR stories page |
+| `tests/`, `playwright.config.js` | Browser tests (Playwright): the main paths, the newer pages, and automated accessibility checks on every page in both themes |
 
 ## Adding a problem
 
 Problems live in `problems.js`. Each entry has the text shown on the page, a starter (which must compile), a C `prelude` with test helpers, `checks` as `[label, C expression]` pairs, and optional `forbid` rules. The problem list, picker, dashboard learning paths, progress card, search and mock test are generated from this list. A new topic gets a default icon on the dashboard; give it its own in `TOPIC_ART` in `app.js`. To include it in the training plan, add its id to a day in `plan.js`. Bump `CHECKER_VERSION` in `problems.js` whenever checks get stricter, so earlier passes have to be re-run.
 
-Give the problem an entry in `hints.js` too: three graded hints, a model solution and a short explanation. Then run `pnpm verify`. It uses the real checker in Node and fails if any starter does not compile or already passes, or if any model solution no longer passes its checks. Run it after changing any problem's checks as well; CI runs it on every push. The problem counts, the difficulty split and the topic table in this README and the root README are written by hand, so update them too.
+Give the problem an entry in `hints.js` too: three graded hints, a model solution and a short explanation, and an entry in `answers.js` with one model answer per follow-up question. Then run `pnpm verify`. It uses the real checker in Node and fails if any starter does not compile or already passes, if any model solution no longer passes its checks, or if a follow-up question has no model answer. Run it after changing any problem's checks as well; CI runs it on every push. The problem counts, the difficulty split and the topic table in this README and the root README are written by hand, so update them too.
 
 A "what does this print?" quiz question can carry `verify: { program, prints }`: the complete program it shows and its exact output. `pnpm verify` compiles and runs it, so the answer key cannot drift from what the code really does.
 

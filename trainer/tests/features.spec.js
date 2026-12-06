@@ -1,9 +1,11 @@
-/* Behavioural questions, Study next and the shortcuts dialog. */
+/* STAR stories, the mistake notebook, flashcards, the progress report and
+   the skip link. */
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { BEHAVIOURAL } from '../behavioural.js';
 import { QUIZ } from '../quiz.js';
-import { HINTS } from '../hints.js';
-import { fresh, KEY, stored } from './helpers.js';
+import { PROBLEMS } from '../problems.js';
+import { fresh, seed, stored } from './helpers.js';
 
 const errors = [];
 test.beforeEach(async ({ page }) => {
@@ -38,62 +40,70 @@ test('behavioural stories are written in STAR form and saved', async ({ page }) 
   expect(await page.evaluate(() => window.pwned)).toBeUndefined();
 });
 
-test('Study next gathers weak quiz topics, problems and reviews', async ({ page }) => {
+test('the mistake notebook collects wrong answers and failing problems', async ({ page }) => {
   await fresh(page);
-  await page.locator('#focus-button').click();
-  await expect(page.locator('#focus-empty')).toBeVisible();
+  const at = new Date().toISOString();
+  const [wrong, right] = QUIZ;
+  await seed(page, {
+    view: 'dashboard',
+    quiz: { [wrong.id]: { correct: false, last: false, at }, [right.id]: { correct: true, last: true, at } },
+    results: { ring_buffer: { exercise: 'ring_buffer', passed: false, code: 'x', version: 1, at } },
+  });
+  await expect(page.locator('#mistakes-count')).toHaveText('2');
+  await page.locator('#mistakes-button').click();
+  await expect(page.locator('.mistake')).toHaveCount(2);
+  const quizCard = page.locator(`.mistake[data-key="q:${wrong.id}"]`);
+  await expect(quizCard.locator('.mistake-answer')).toContainText('Right answer');
+  await quizCard.locator('textarea').fill('Mixed up the two rules');
+  expect((await stored(page)).mistakeNotes[`q:${wrong.id}`].note).toBe('Mixed up the two rules');
 
-  // Three wrong answers in one topic, a problem solved with its solution open,
-  // a failing problem and a due review.
-  const pointers = QUIZ.filter((q) => q.topic === 'pointers').slice(0, 3);
-  await page.evaluate(([key, ids, hints]) => {
-    const s = JSON.parse(localStorage.getItem(key));
-    const at = new Date().toISOString();
-    s.quiz = Object.fromEntries(ids.map((id) => [id, { correct: false, last: false, at }]));
-    s.review = { [ids[0]]: { step: 0, due: Date.now() - 1000 } };
-    s.hints = { bit_ops: hints + 1 };
-    s.results = { ring_buffer: { exercise: 'ring_buffer', passed: false, code: 'x', version: 1, at } };
-    localStorage.setItem(key, JSON.stringify(s));
-  }, [KEY, pointers.map((q) => q.id), HINTS.bit_ops.hints.length]);
-  await page.reload();
-  await expect(page.locator('#focus-button-meta')).toHaveText('4 things to work on');
-  await expect(page.locator('#focus-empty')).toBeHidden();
-  await expect(page.locator('.focus-review li')).toHaveCount(1);
-  await expect(page.locator('.focus-topics li')).toContainText('Pointers and arrays');
-  await expect(page.locator('.focus-topics li')).toContainText('0 of 3 right on the last try');
-  await expect(page.locator('.focus-problems li')).toHaveCount(2);
-  await expect(page.locator('.focus-problems')).toContainText('model solution opened');
-  await expect(page.locator('.focus-problems')).toContainText('checks still failing');
+  await page.locator('.mistakes-filter [data-filter="problem"]').click();
+  await expect(page.locator('.mistake')).toHaveCount(1);
+  await page.locator('.mistakes-filter [data-filter="all"]').click();
 
-  await page.locator('.focus-topics li .text-button').first().click();
+  await page.locator(`.mistake[data-key="p:ring_buffer"] .text-button`, { hasText: 'Mark as understood' }).click();
+  await expect(page.locator('#mistakes-count')).toHaveText('1');
+
+  await page.locator('#mistakes-practise').click();
   await expect(page.locator('#quiz-panel')).toBeVisible();
-  await expect(page.locator('#exercise-title')).toHaveText('Pointers and arrays');
+  await expect(page.locator('#quiz-position')).toContainText('1 of 1');
 });
 
-test('the shortcuts dialog opens with ? and closes with Escape', async ({ page }) => {
+test('flashcards: turn a card, rate it, and it is scheduled', async ({ page }) => {
   await fresh(page);
-  await page.locator('.problem-item[data-exercise="bit_ops"]').click();
-  await page.keyboard.press('?');
-  const dialog = page.locator('#shortcuts-dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Run the checks');
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  // Typing ? in the editor types it instead.
-  await page.locator('#code-editor').click();
-  await page.keyboard.press('?');
-  await expect(dialog).toBeHidden();
-  await page.locator('#shortcuts-button').click();
-  await expect(dialog).toBeVisible();
-  await page.locator('#shortcuts-close').click();
-  await expect(dialog).toBeHidden();
+  await page.locator('#cards-button').click();
+  await page.locator('#cards-start-due').click();
+  await expect(page.locator('#cards-card')).toBeVisible();
+  await expect(page.locator('#cards-back')).toBeHidden();
+  await expect(page.locator('#cards-position')).toContainText('Card 1 of 20');
+  await page.keyboard.press(' ');
+  await expect(page.locator('#cards-back')).toBeVisible();
+  await page.keyboard.press('2');
+  await expect(page.locator('#cards-position')).toContainText('Card 2 of 20');
+  const cards = Object.values((await stored(page)).cards);
+  expect(cards).toHaveLength(1);
+  expect(cards[0].box).toBe(1);
 });
 
-test('the skip link moves focus to the workspace', async ({ page }) => {
+test('the progress report draws its charts and exports a CSV', async ({ page }) => {
+  await fresh(page);
+  await page.locator('#report-button').click();
+  await expect(page.locator('#report-panel')).toBeVisible();
+  await expect(page.locator('.report-tile')).toHaveCount(6);
+  await expect(page.locator('.compare-tile')).toHaveCount(4);
+  await expect(page.locator('.chart-card')).toHaveCount(9);
+  await expect(page.locator('.heat-cells .cell').first()).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#report-csv').click()]);
+  const lines = (await readFile(await download.path(), 'utf8')).trim().split(/\r?\n/);
+  expect(lines[0]).toContain('id,title,topic,difficulty,status');
+  expect(lines).toHaveLength(PROBLEMS.length + 1);
+});
+
+test('the skip link moves focus to the content', async ({ page }) => {
   await fresh(page);
   await page.keyboard.press('Tab');
   const skip = page.locator('.skip-link');
   await expect(skip).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#workspace')).toBeFocused();
+  await expect(page.locator('#main-content')).toBeFocused();
 });

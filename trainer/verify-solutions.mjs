@@ -18,6 +18,7 @@ import { PROBLEMS } from './problems.js';
 import { runChecks, runProgram } from './checks.js';
 import { QUIZ } from './quiz.js';
 import { INTERVIEW, INTERVIEW_ROUNDS } from './interview.js';
+import { ANSWERS } from './answers.js';
 
 const target = process.argv[2] ? pathToFileURL(process.argv[2]).href : new URL('./hints.js', import.meta.url).href;
 const { HINTS } = await import(target);
@@ -79,6 +80,22 @@ if (!process.argv[2]) {
   for (const r of rounds) if (!INTERVIEW.some((q) => q.round === r)) { failures++; console.log(`FAIL interview round ${r} has no questions`); }
   if (!INTERVIEW.some((q) => q.id === 'intro') || !INTERVIEW.some((q) => q.id === 'log-questions')) { failures++; console.log('FAIL interview: practice runs need the intro and log-questions questions'); }
   console.log(`ok   ${INTERVIEW.length} interview questions in ${rounds.size} rounds`);
+}
+
+/* Model answers: one per follow-up question, in the same order. */
+if (!process.argv[2]) {
+  const known = new Set(PROBLEMS.map((p) => p.id));
+  let answered = 0;
+  for (const p of PROBLEMS) {
+    const list = ANSWERS[p.id];
+    if (!Array.isArray(list) || list.length !== p.followups.length || list.some((a) => typeof a !== 'string' || !a.trim())) {
+      failures++;
+      console.log(`FAIL answers ${p.id}: needs ${p.followups.length} model answers, has ${Array.isArray(list) ? list.length : 0}`);
+    } else answered += list.length;
+  }
+  const extraAnswers = Object.keys(ANSWERS).filter((id) => !known.has(id));
+  if (extraAnswers.length) { failures++; console.log(`FAIL unknown problem ids in ANSWERS: ${extraAnswers.join(', ')}`); }
+  console.log(`ok   ${answered} model answers to follow-up questions`);
 }
 console.log(failures ? `\n${failures} problem(s) failed.` : `\nAll ${only.length} starters compile and fail, and all ${only.length} solutions pass.`);
 process.exit(failures ? 1 : 0);

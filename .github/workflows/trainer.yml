@@ -1,6 +1,7 @@
 # Builds the Embedded C Trainer and checks its content on every push and pull
 # request: the site build, the offline one-file build, and pnpm verify, which
-# compiles every starter and model solution with the real checker.
+# compiles every starter and model solution with the real checker, then the
+# Playwright browser tests (tests/*.spec.js) against the production build.
 name: Trainer
 
 on:
@@ -15,7 +16,7 @@ permissions:
 jobs:
   build-and-verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: trainer
@@ -43,3 +44,17 @@ jobs:
 
       - name: Verify starters, solutions and quiz answers
         run: pnpm verify
+
+      - name: Install the Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: pnpm test:e2e
+
+      - name: Keep the test report when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: trainer/playwright-report
+          retention-days: 7
