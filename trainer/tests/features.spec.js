@@ -107,3 +107,28 @@ test('the skip link moves focus to the content', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('#main-content')).toBeFocused();
 });
+
+test('the sidebar collapses to icons, keeps its labels for screen readers, and stays collapsed', async ({ page }) => {
+  await fresh(page);
+  const toggle = page.locator('#nav-collapse');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(page.locator('html')).toHaveAttribute('data-nav', 'collapsed');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Progress report', exact: true })).toBeVisible();
+  expect((await page.locator('.sidenav').boundingBox()).width).toBeLessThan(100);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-nav', 'collapsed');
+  await page.locator('#nav-collapse').click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-nav', 'collapsed');
+});
+
+test('the study guide lists its sections and jumps to them', async ({ page }) => {
+  await fresh(page);
+  await page.locator('#quiz-button').click();
+  await page.locator('.quiz-topic[data-quiz="c_compiler"]').click();
+  const links = page.locator('#guide-toc .guide-toc-link');
+  await expect(links).toHaveCount(await page.locator('#guide-sections .guide-section').count());
+  await links.nth(2).click();
+  await expect(page.locator('#guide-s3')).toBeInViewport();
+});

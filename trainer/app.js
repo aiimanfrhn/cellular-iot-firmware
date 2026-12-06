@@ -472,7 +472,18 @@ int main(void)
   function renderGuide(set) {
     const guide = GUIDES[set.id];
     $('guide-intro').innerHTML = guide.intro;
-    $('guide-sections').innerHTML = guide.sections.map((s) => `<section class="guide-section"><h3>${s.title}</h3>${s.body}</section>`).join('');
+    $('guide-sections').innerHTML = guide.sections.map((s, i) => `<section class="guide-section" id="guide-s${i + 1}"><h3><span class="guide-num" aria-hidden="true">${i + 1}</span><span>${s.title}</span></h3>${s.body}</section>`).join('');
+    /* "On this page": one link per section; buttons, so the URL hash (used by share links) is left alone. */
+    $('guide-toc').replaceChildren(...guide.sections.map((s, i) => {
+      const li = document.createElement('li');
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'guide-toc-link';
+      link.innerHTML = s.title;
+      link.addEventListener('click', () => $(`guide-s${i + 1}`).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      li.append(link);
+      return li;
+    }));
     $('guide-tips').innerHTML = guide.tips.map((t) => `<li>${t}</li>`).join('');
     const count = idsFor(set.id).length;
     $('guide-hint').textContent = `${count} questions on ${set.day === undefined ? 'this topic' : 'today\'s material'} follow.`;
@@ -2051,6 +2062,29 @@ int main(void)
     setPanel('idle', '↳', 'Solution loaded', 'Run the checks to see it pass, then try rewriting it from memory.');
     editor.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
+
+  /* The sidebar collapses to an icon rail on wide screens; the choice is
+     remembered, and index.html restores it before the first paint. Labels stay
+     in the page for screen readers and show as tooltips while collapsed. */
+  const NAV_KEY = 'embedded-c-trainer-nav';
+  function applyNavState(collapsed) {
+    document.documentElement.toggleAttribute('data-nav', collapsed);
+    if (collapsed) document.documentElement.dataset.nav = 'collapsed';
+    const toggle = $('nav-collapse'), label = collapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+    document.querySelectorAll('.sidenav .nav-item').forEach((item) => {
+      if (collapsed) item.title = item.querySelector('.nav-label').textContent;
+      else item.removeAttribute('title');
+    });
+  }
+  $('nav-collapse').addEventListener('click', () => {
+    const collapsed = document.documentElement.dataset.nav !== 'collapsed';
+    try { localStorage.setItem(NAV_KEY, collapsed ? 'collapsed' : 'open'); } catch (_) {}
+    applyNavState(collapsed);
+  });
+  applyNavState(document.documentElement.dataset.nav === 'collapsed');
 
   /* Each sidebar item opens its view and scrolls to the top. */
   const toggleView = (view, then = () => {}) => () => {

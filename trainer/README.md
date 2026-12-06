@@ -29,7 +29,9 @@ After the first visit the trainer opens on the **Dashboard**:
 
 Hover or tab to any bar, square or point for its exact value, and open *Show as a table* under a chart for the numbers. **Download CSV** saves one row per problem (status, solved date, hints opened, best time, review stage and next review). **Print or save as PDF** prints just the report.
 
-The left navigation opens every part of the site. The search box in the top bar (**Ctrl+K**, or **⌘K** on a Mac) finds problems, quiz topics, learning-guide areas, plan days and sections; use the arrow keys and Enter to open one. The bell shows a red dot when Smart review has items due. On a phone the navigation becomes a scrolling row at the top.
+The left navigation opens every part of the site. The search box in the top bar (**Ctrl+K**, or **⌘K** on a Mac) finds problems, quiz topics, learning-guide areas, plan days and sections; use the arrow keys and Enter to open one. The bell shows a red dot when Smart review has items due. The button beside the logo collapses the navigation to a rail of icons (each shows its name on hover) and the trainer remembers the choice. On a phone the navigation becomes a scrolling row at the top.
+
+Each study guide is a numbered reading column with an **On this page** list of its sections and the **Worth saying in the interview** tips beside it; on narrower screens the tips follow the text.
 
 ## Practise: coding problems
 

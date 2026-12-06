@@ -1592,3 +1592,93 @@ footer { font-size: 12px; color: var(--faint); margin: 12px 2px; }
   .cards-rate { width: 100%; }
   .cards-rate button { flex: 1; }
 }
+
+/* ------------------------------------------------------ collapsible sidebar
+ * html[data-nav="collapsed"] (set by app.js and restored before first paint
+ * by index.html) shrinks the sidebar to an icon rail on wide screens. Labels
+ * are visually hidden, not removed, so every item keeps its accessible name. */
+.sidenav-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nav-collapse {
+  display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 auto;
+  border: 1px solid transparent; border-radius: 9px; background: none; color: var(--ink-3); cursor: pointer;
+}
+.nav-collapse:hover { background: var(--subtle); color: var(--ink); }
+.app, .sidenav { transition: grid-template-columns .2s ease, padding .2s ease; }
+@media (min-width: 961px) {
+  html[data-nav="collapsed"] .app { grid-template-columns: 76px minmax(0, 1fr); }
+  html[data-nav="collapsed"] .sidenav { padding: 18px 12px; align-items: center; }
+  html[data-nav="collapsed"] .sidenav-top { flex-direction: column; gap: 10px; }
+  html[data-nav="collapsed"] .brand { padding: 0; }
+  html[data-nav="collapsed"] .brand-text,
+  html[data-nav="collapsed"] .nav-label,
+  html[data-nav="collapsed"] .nav-count {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  html[data-nav="collapsed"] .promo { display: none; }
+  html[data-nav="collapsed"] .nav-collapse svg { transform: scaleX(-1); }
+  html[data-nav="collapsed"] .nav { align-items: center; }
+  html[data-nav="collapsed"] .nav-item { position: relative; justify-content: center; width: 48px; height: 44px; padding: 0; }
+  html[data-nav="collapsed"] .nav-item .ico { width: 22px; height: 22px; }
+  html[data-nav="collapsed"] .nav-badge { position: absolute; top: 4px; right: 2px; min-width: 18px; padding: 1px 5px; font-size: 10px; }
+  html[data-nav="collapsed"] .nav-divider { width: 36px; }
+}
+@media (max-width: 960px) { .nav-collapse { display: none; } }
+@media (prefers-reduced-motion: reduce) { .app, .sidenav { transition: none; } }
+
+/* ------------------------------------------------------------ study guide
+ * A reading column (about 70 characters a line) beside a sticky rail with
+ * "On this page" and the interview tips; one column on narrower screens. */
+.guide {
+  display: grid; grid-template-columns: minmax(0, 72ch) minmax(230px, 300px); justify-content: start; gap: 40px;
+  max-width: none; font-size: 15px; line-height: 1.72; color: var(--ink-2);
+}
+.guide-main { min-width: 0; }
+.guide-intro {
+  margin: 0 0 10px; padding: 14px 18px; border-left: 4px solid var(--accent); border-radius: 0 12px 12px 0;
+  background: var(--mint-soft); font-size: 16px; line-height: 1.65; color: var(--ink);
+}
+.guide-section { padding: 24px 0 10px; border-bottom: 1px solid var(--line-soft); scroll-margin-top: 96px; }
+.guide-section:last-child { border-bottom: 0; }
+.guide-section h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font: 800 18.5px/1.3 var(--display); letter-spacing: -.2px; color: var(--ink); }
+.guide-num {
+  display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 auto; border-radius: 8px;
+  background: var(--mint); color: var(--accent); font: 800 13.5px var(--sans);
+}
+.guide-section p { margin: 0 0 12px; }
+.guide-section ul, .guide-section ol { margin: 0 0 14px; padding-left: 22px; }
+.guide-section li { margin-bottom: 8px; padding-left: 2px; }
+.guide-section li::marker { color: var(--accent); }
+.guide-section li > b:first-child, .guide-section p > b:first-child { color: var(--ink); }
+.guide .guide-section pre { margin: 6px 0 16px; padding: 14px 16px; border-radius: 10px; }
+.guide pre code { color: #e4ecfb; font: 400 13.5px/1.65 var(--mono); }
+.guide-main .run-row { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+
+.guide-rail { position: sticky; top: 92px; align-self: start; display: flex; flex-direction: column; gap: 16px; }
+.guide-toc { padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-soft); }
+.guide-toc h4, .guide-tips h4 { margin: 0 0 10px; font: 800 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.guide-toc ol { margin: 0; padding: 0; list-style: none; counter-reset: toc; display: grid; gap: 2px; }
+.guide-toc li { counter-increment: toc; }
+.guide-toc-link {
+  display: flex; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: none; text-align: left;
+  color: var(--ink-2); font: 500 13.5px/1.4 var(--sans); cursor: pointer;
+}
+.guide-toc-link::before { content: counter(toc); min-width: 16px; color: var(--accent); font-weight: 800; }
+.guide-toc-link:hover { background: var(--mint); color: var(--ink); }
+.guide-toc-link code { padding: 0 .25em; border-radius: 4px; background: var(--code-bg); color: var(--code-ink); font: .9em var(--mono); }
+.guide-tips { margin: 0; padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--mint); }
+.guide-tips h4 { color: var(--accent-strong); }
+.guide-tips ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; }
+.guide-tips li { margin-bottom: 8px; }
+.guide-tips li::marker { color: var(--accent); }
+
+@media (max-width: 1180px) {
+  .guide { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .guide-main { max-width: 72ch; }
+  .guide-rail { position: static; max-width: 72ch; }
+  .guide-toc { display: none; }
+}
+@media (max-width: 640px) {
+  .guide { font-size: 14.5px; }
+  .guide-section h3 { font-size: 17px; }
+}
+.guide pre, .quiz-prompt pre, .mistake-prompt pre { border: 1px solid #22345a; }

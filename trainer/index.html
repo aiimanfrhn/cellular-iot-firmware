@@ -10,6 +10,7 @@
   <script>
     /* Apply a saved light/dark choice before the first paint, so there is no flash. */
     try { const t = localStorage.getItem('embedded-c-trainer-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (_) {}
+    try { if (localStorage.getItem('embedded-c-trainer-nav') === 'collapsed') document.documentElement.dataset.nav = 'collapsed'; } catch (_) {}
   </script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -45,12 +46,16 @@
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
     <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4.5h11l-2 4 2 4H5"/></symbol>
     <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3.5" y="6" width="13" height="14" rx="2"/><path d="M8 3.5h10.5a2 2 0 0 1 2 2V17"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15M15.5 10l-2 2 2 2"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></symbol>
   </svg>
 
   <div class="app">
-    <aside class="sidenav">
-      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-code"/></svg></span><span class="brand-text"><b>Embedded C</b><span>Trainer</span></span></a>
+    <aside class="sidenav" id="sidenav">
+      <div class="sidenav-top">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-code"/></svg></span><span class="brand-text"><b>Embedded C</b><span>Trainer</span></span></a>
+        <button class="nav-collapse" id="nav-collapse" type="button" aria-controls="sidenav" aria-expanded="true" aria-label="Collapse the sidebar" title="Collapse the sidebar"><svg class="ico" aria-hidden="true"><use href="#i-sidebar"/></svg></button>
+      </div>
       <nav class="nav" aria-label="Sections">
         <button class="nav-item" id="dashboard-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-dash"/></svg><span class="nav-label">Dashboard</span></button>
         <button class="nav-item" id="report-button" type="button"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg><span class="nav-label">Progress report</span></button>
@@ -349,10 +354,15 @@
         <div class="quiz-topics" id="quiz-topics" role="group" aria-label="Quiz topic"></div>
         <div class="quiz-parts" id="quiz-parts" role="group" aria-label="Study guide or quiz"><button type="button" class="quiz-part" data-part="guide" aria-pressed="true">Study guide</button><button type="button" class="quiz-part" data-part="quiz" aria-pressed="false">Quiz</button></div>
         <div class="guide" id="quiz-guide" hidden>
-          <p class="guide-intro" id="guide-intro"></p>
-          <div id="guide-sections"></div>
-          <aside class="guide-tips"><h4>Worth saying in the interview</h4><ul id="guide-tips"></ul></aside>
-          <div class="run-row"><div class="run-hint" id="guide-hint"></div><button id="guide-start" class="run-button" type="button">Start the quiz →</button></div>
+          <div class="guide-main">
+            <p class="guide-intro" id="guide-intro"></p>
+            <div id="guide-sections"></div>
+            <div class="run-row"><div class="run-hint" id="guide-hint"></div><button id="guide-start" class="run-button" type="button">Start the quiz →</button></div>
+          </div>
+          <div class="guide-rail">
+            <nav class="guide-toc" aria-label="On this page"><h4>On this page</h4><ol id="guide-toc"></ol></nav>
+            <aside class="guide-tips"><h4>Worth saying in the interview</h4><ul id="guide-tips"></ul></aside>
+          </div>
         </div>
         <div id="quiz-question">
           <div class="quiz-meta"><span id="quiz-position">Question 1 of 6</span><span class="quiz-dots" id="quiz-dots" aria-hidden="true"></span></div>
