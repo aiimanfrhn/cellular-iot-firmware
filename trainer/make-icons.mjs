@@ -1,11 +1,11 @@
 /* Generates the app icons in public/icons with no dependencies: `node make-icons.mjs`.
- * Design: a microchip (white body with pins) on the trainer's teal tile. */
+ * Design: a microchip (white body with pins) on the trainer's blue tile (the same gradient as the sidebar logo). */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
 const OUT = new URL('./public/icons/', import.meta.url);
 mkdirSync(OUT, { recursive: true });
-const TEAL = [8, 126, 120], DEEP = [5, 84, 98], WHITE = [255, 255, 255];
+const BLUE = [59, 130, 246], DEEP = [29, 78, 216], WHITE = [255, 255, 255];
 
 const inRect = (x, y, x0, y0, x1, y1, r = 0) => {
   if (x < x0 || x > x1 || y < y0 || y > y1) return false;
@@ -16,7 +16,7 @@ const inRect = (x, y, x0, y0, x1, y1, r = 0) => {
 const PINS = [0.38, 0.5, 0.62];
 function sample(x, y, maskable) {
   if (!maskable && !inRect(x, y, 0, 0, 1, 1, 0.22)) return null;
-  const t = (x + y) / 2, bg = TEAL.map((c, i) => Math.round(c + (DEEP[i] - c) * t));
+  const t = (x + y) / 2, bg = BLUE.map((c, i) => Math.round(c + (DEEP[i] - c) * t));
   if (inRect(x, y, 0.40, 0.40, 0.60, 0.60, 0.03)) return bg;                 // die window
   if (inRect(x, y, 0.30, 0.30, 0.70, 0.70, 0.05)) return WHITE;               // package
   for (const p of PINS) {
@@ -60,5 +60,5 @@ for (const [name, size, maskable] of [['icon-192.png', 192, false], ['icon-512.p
 }
 const pins = PINS.flatMap((p) => [[p - 0.025, 0.20, 0.05, 0.11], [p - 0.025, 0.69, 0.05, 0.11], [0.20, p - 0.025, 0.11, 0.05], [0.69, p - 0.025, 0.11, 0.05]])
   .map(([x, y, w, h]) => `<rect x="${x * 100}" y="${y * 100}" width="${w * 100}" height="${h * 100}" rx="1.2" fill="#fff"/>`).join('');
-writeFileSync(new URL('icon.svg', OUT), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#087e78"/><stop offset="1" stop-color="#055462"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#g)"/>${pins}<rect x="30" y="30" width="40" height="40" rx="5" fill="#fff"/><rect x="40" y="40" width="20" height="20" rx="3" fill="url(#g)"/></svg>\n`);
+writeFileSync(new URL('icon.svg', OUT), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#g)"/>${pins}<rect x="30" y="30" width="40" height="40" rx="5" fill="#fff"/><rect x="40" y="40" width="20" height="20" rx="3" fill="url(#g)"/></svg>\n`);
 console.log('wrote public/icons/icon.svg');
