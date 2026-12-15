@@ -180,6 +180,7 @@ int main(void)
     lastResult[exercise] = { ...result, code };
     if (reviewDone) { finishReviewPass(exercise, result); renderProgress(); updateRunButton(); return; }
     if (exercise === active) showResult(result);
+    if (exercise === active && result.passed) celebrate();
     renderProgress();
     updateRunButton();
   }
@@ -317,6 +318,9 @@ int main(void)
     renderQuizProgress();
     renderReviewSummary();
     $('problems-count').textContent = `${solved.length}/${count}`;
+    $('sb-solved').textContent = `✓ ${solved.length}/${count} solved`;
+    const streakNow = streakDays();
+    $('sb-streak').textContent = `🔥 ${streakNow} day${streakNow === 1 ? '' : 's'} streak`;
     if (saved.view === 'review' && !$('review-panel').hidden) renderReview();
     if (saved.view === 'dashboard') renderDashboard();
     if (saved.view === 'report') renderReport();
@@ -766,7 +770,7 @@ int main(void)
     if (NAV_FOR_VIEW[next]) $(NAV_FOR_VIEW[next]).setAttribute('aria-current', 'page');
     $('dashboard-panel').hidden = !inDashboard;
     $('workspace').hidden = inDashboard;
-    if (inDashboard) renderDashboard();
+    if (inDashboard) { document.querySelectorAll('.count-up').forEach((el) => { delete el.dataset.shown; }); renderDashboard(); }
     $('interview-panel').hidden = !inInterview;
     if (inInterview) {
       $('exercise-kicker').textContent = `INTERVIEW PRACTICE · ${INTERVIEW.length} QUESTIONS`;
@@ -1385,14 +1389,22 @@ int main(void)
     $('hero-pct').textContent = `${pct}%`;
     $('hero-meta').textContent = `Problem ${ids.indexOf(active) + 1} of ${ids.length} · ~${p.minutes} min`;
     $('hero-continue-label').textContent = isSolved(active) ? 'Review problem' : saved.code[active] !== undefined ? 'Continue problem' : 'Start problem';
+    /* A peek at the open file, highlighted like the editor. */
+    const source = (saved.code[active] ?? p.starter ?? '').split('\n').slice(0, 16).join('\n');
+    $('hero-file').textContent = p.filename || 'main.c';
+    $('hero-code').innerHTML = highlightC(source);
 
-    /* Headline numbers. */
+    /* Headline numbers, each with a progress ring. */
     const quizRight = QUIZ.filter((q) => quizCorrect(q.id)).length, streak = streakDays();
-    $('dash-solved').textContent = String(solvedCount);
+    countUp($('dash-solved'), solvedCount);
     $('dash-solved-label').textContent = `of ${ORDER.length} problems solved`;
-    $('dash-quiz').textContent = String(quizRight);
+    countUp($('dash-quiz'), quizRight);
     $('dash-quiz-label').textContent = `of ${QUIZ.length} quiz answers correct`;
     $('dash-streak').textContent = plural(streak, 'day');
+    $('ring-solved').style.setProperty('--pct', solvedCount / ORDER.length);
+    $('ring-quiz').style.setProperty('--pct', quizRight / QUIZ.length);
+    $('ring-streak').style.setProperty('--pct', Math.min(streak, 7) / 7);
+    renderHeat();
 
     /* One card per topic. */
     $('dash-paths').replaceChildren(...TOPICS.filter((topic) => topicIds(topic).length).map((topic) => {
@@ -1459,6 +1471,80 @@ int main(void)
     }).join('')}</div>`;
     $('dash-week').setAttribute('aria-label', `Practice over the last 7 days: ${days.map((d, i) => `${d}: ${counts[i]}`).join(', ')}`);
   }
+
+  /* ---------------------------------------------------- dashboard effects
+   * Count-up numbers, the 20-week "commit history" heatmap, a burst of code
+   * glyphs when a fresh check run passes, and a glow that follows the pointer
+   * over cards. All motion is skipped under prefers-reduced-motion. */
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* Animates from the last shown value; showView('dashboard') clears
+     data-shown so the numbers count up again from 0 each visit. */
+  function countUp(el, target) {
+    const from = Number(el.dataset.shown ?? 0);
+    el.dataset.shown = String(target);
+    if (from === target || reducedMotion()) { el.textContent = String(target); return; }
+    const start = performance.now(), ms = 700;
+    const step = (now) => {
+      if (el.dataset.shown !== String(target)) return;   // a newer render took over
+      const t = Math.min(1, (now - start) / ms), eased = 1 - (1 - t) ** 3;
+      el.textContent = String(Math.round(from + (target - from) * eased));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  const HEAT_WEEKS = 20;
+  function renderHeat() {
+    const today = dayKey(), [y, m, d] = today.split('-').map(Number);
+    const monday = (new Date(y, m - 1, d).getDay() + 6) % 7;   // days since Monday
+    const first = addDays(today, -monday - (HEAT_WEEKS - 1) * 7);
+    let total = 0, active = 0;
+    const cells = [];
+    for (let i = 0; i < HEAT_WEEKS * 7; i++) {
+      const key = addDays(first, i), n = saved.activity[key] || 0, future = key > today;
+      total += n; if (n) active++;
+      const level = future ? 'future' : n === 0 ? 'hm-0' : n < 3 ? 'hm-1' : n < 6 ? 'hm-2' : n < 10 ? 'hm-3' : 'hm-4';
+      cells.push(`<span class="hm-cell ${level}${key === today ? ' today' : ''}"${future ? '' : ` title="${key}: ${plural(n, 'thing')} practised"`} style="--i:${i}"></span>`);
+    }
+    $('dash-heat').innerHTML = `<div class="hm-grid">${cells.join('')}</div><p class="heat-sum">${plural(total, 'thing')} practised on ${plural(active, 'day')} in the last ${HEAT_WEEKS} weeks</p>`;
+    $('dash-heat').setAttribute('aria-label', `Practice over the last ${HEAT_WEEKS} weeks: ${plural(total, 'thing')} on ${plural(active, 'day')}`);
+  }
+
+  function celebrate() {
+    const panel = $('result-panel');
+    panel.classList.remove('just-passed');
+    void panel.offsetWidth;   // restart the glow animation
+    panel.classList.add('just-passed');
+    if (reducedMotion()) return;
+    const box = $('run-button').getBoundingClientRect();
+    const burst = document.createElement('div');
+    burst.className = 'burst';
+    burst.setAttribute('aria-hidden', 'true');
+    burst.style.left = `${box.left + box.width / 2}px`;
+    burst.style.top = `${box.top + box.height / 2}px`;
+    const glyphs = ['{', '}', ';', '0', '1', '&&', '<<', '✓', '*p', '0x', '++', '#'];
+    for (let i = 0; i < 26; i++) {
+      const s = document.createElement('span'), angle = (Math.PI * 2 * i) / 26 + Math.random() * 0.4, dist = 70 + Math.random() * 110;
+      s.textContent = glyphs[i % glyphs.length];
+      s.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+      s.style.setProperty('--dy', `${Math.sin(angle) * dist - 40}px`);
+      s.style.setProperty('--r', `${Math.round(Math.random() * 360 - 180)}deg`);
+      s.style.setProperty('--c', `var(--burst-${i % 4})`);
+      burst.append(s);
+    }
+    document.body.append(burst);
+    setTimeout(() => burst.remove(), 1200);
+  }
+
+  /* A soft light that follows the pointer across cards (.glow and friends). */
+  document.addEventListener('pointermove', (e) => {
+    const card = e.target.closest?.('.glow, .path-card, .upnext-item, .welcome-path, .iv-start');
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+    card.style.setProperty('--my', `${e.clientY - r.top}px`);
+  }, { passive: true });
 
   /* ----------------------------------------------------------------- search
    * The top-bar search finds problems, quiz topics, learning-guide areas,

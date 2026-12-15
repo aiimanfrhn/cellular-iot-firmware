@@ -8,8 +8,9 @@ A first visit opens a welcome page that asks what you are preparing for (learnin
 
 After the first visit the trainer opens on the **Dashboard**:
 
-- **Continue learning** shows the problem you last opened, its topic and how much of that topic you have solved, with one button to carry on.
-- Three tiles show problems solved, quiz answers correct and your practice streak.
+- **Continue learning** is a terminal window showing the problem you last opened, its topic, how much of that topic you have solved and a peek at your code in that file, with one button to carry on.
+- Three tiles show problems solved, quiz answers correct and your practice streak, each with a progress ring.
+- **Commit history** is a 20-week heatmap of the days you practised; hover a square for that day's count.
 - **Learning paths** has a card per problem topic with its difficulty range, problem count, total target time and progress. A card opens the first unsolved problem in that topic.
 - **Up next** lists what is worth doing now: Smart review items due today, the next unfinished training-plan day, the next quiz topic and the mock test. **Weekly activity** charts how many things you practised on each of the last 7 days.
 - The progress card (with **Export progress** and **Import from file**) and the cloud backup card sit underneath.
@@ -29,7 +30,7 @@ After the first visit the trainer opens on the **Dashboard**:
 
 Hover or tab to any bar, square or point for its exact value, and open *Show as a table* under a chart for the numbers. **Download CSV** saves one row per problem (status, solved date, hints opened, best time, review stage and next review). **Print or save as PDF** prints just the report.
 
-The left navigation opens every part of the site. The search box in the top bar (**Ctrl+K**, or **⌘K** on a Mac) finds problems, quiz topics, learning-guide areas, plan days and sections; use the arrow keys and Enter to open one. The bell shows a red dot when Smart review has items due. The button beside the logo collapses the navigation to a rail of icons (each shows its name on hover) and the trainer remembers the choice. On a phone the navigation becomes a scrolling row at the top.
+The trainer looks like a code editor, dark by default when your system is (the theme button switches between system, light and dark). The left navigation opens every part of the site, grouped into workspace, practise, study, remember and rehearse. The top bar shows where you are as a path, and the status bar along the bottom shows the compiler status, problems solved and your streak. When a check run passes, the result panel pulses and a burst of code characters flies out of **Run checks** (skipped if your system asks for reduced motion). On a wide screen the problem's brief sits beside the editor, which stays in view while you scroll. The search box in the top bar (**Ctrl+K**, or **⌘K** on a Mac) finds problems, quiz topics, learning-guide areas, plan days and sections; use the arrow keys and Enter to open one. The bell shows a red dot when Smart review has items due. The button beside the logo collapses the navigation to a rail of icons (each shows its name on hover) and the trainer remembers the choice. On a phone the navigation becomes a scrolling row at the top.
 
 Each study guide has numbered sections (two columns on a wide screen) with an **On this page** list and the **Worth saying in the interview** tips beside it, and ends with **Examples you can run**: four short, complete C programs per topic (48 in all), each showing one idea with syntax-highlighted code, what to notice, and its output behind *Show the output* so you can predict it first. **Open in sandbox and run** loads an example into the C sandbox and runs it, so you can change it and see what happens.
 
